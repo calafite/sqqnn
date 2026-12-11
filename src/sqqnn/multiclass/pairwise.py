@@ -124,6 +124,11 @@ class OneVsOne(PairwiseClassifier):
         estimator: BaseEstimator | None = None,
         aggregation: Aggregation | str = "expectation_sum",
     ) -> None:
+        """store the learner and the aggregation as given.
+
+        scikit-learn requires parameters to be kept verbatim, so the
+        aggregation is only checked when fitting.
+        """
         super().__init__(estimator)
         self.aggregation = aggregation
 

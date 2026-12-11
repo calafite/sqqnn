@@ -96,6 +96,11 @@ def _couple_block(probabilities: FloatArray, layout: PairLayout) -> FloatArray:
     of i, and the ratio of i against j times the probability of j. with the
     constraint that the probabilities sum to one, the minimiser solves one
     bordered linear system per sample.
+
+    params: shape (n_samples, n_pairs) and the pair layout.
+    returns: shape (n_samples, n_classes), rows sum to one. entries may be
+    slightly negative by rounding, which the caller removes.
+    raises: numpy.linalg.LinAlgError when a system is singular.
     """
     n_samples = len(probabilities)
     n_classes = layout.n_classes

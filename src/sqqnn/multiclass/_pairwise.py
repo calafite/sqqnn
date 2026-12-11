@@ -151,6 +151,7 @@ class PairwiseClassifier(ClassifierMixin, BaseEstimator, ABC):
     """
 
     def __init__(self, estimator: BaseEstimator | None = None) -> None:
+        """store the learner as given, as scikit-learn requires."""
         self.estimator = estimator
 
     def _validate_parameters(self) -> None:

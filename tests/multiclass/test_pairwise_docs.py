@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PAGE = ROOT / "docs" / "methods" / "pairwise.md"
 CODE_BLOCK = re.compile(r"```python\n(.*?)```", re.DOTALL)
 RELATIVE_LINK = re.compile(r"\]\((?!https?://|#)([^)#]+)(?:#[^)]*)?\)")
-CLASS_NAMES = ["OneVsOne", "PairwiseCoupling", "DecisionDag", "HybridOvaOvo"]
+CLASS_NAMES = ("OneVsOne", "PairwiseCoupling", "DecisionDag", "HybridOvaOvo")
 
 
 def test_page_exists_and_avoids_em_dash() -> None:

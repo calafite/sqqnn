@@ -74,6 +74,11 @@ class HybridOvaOvo(PairwiseClassifier):
     """
 
     def __init__(self, estimator: BaseEstimator | None = None, top_k: int = 2) -> None:
+        """store the learner and the number of candidates as given.
+
+        scikit-learn requires parameters to be kept verbatim, so the number
+        of candidates is only checked when fitting.
+        """
         super().__init__(estimator)
         self.top_k = top_k
 

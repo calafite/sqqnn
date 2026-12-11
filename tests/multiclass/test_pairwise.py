@@ -264,12 +264,12 @@ def sklearn_expected_failures(estimator: object) -> dict[str, str]:
     return {}
 
 
-CHECKED = [
+CHECKED = (
     OneVsOne(),
     OneVsOne(aggregation="votes"),
     PairwiseCoupling(),
     DecisionDag(),
-]
+)
 
 
 @estimator_checks(CHECKED, sklearn_expected_failures)
