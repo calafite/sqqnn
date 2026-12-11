@@ -14,6 +14,7 @@ from sklearn.datasets import load_breast_cancer, make_blobs
 from sklearn.exceptions import NotFittedError
 
 from conftest import GoldenLoader, estimator_checks
+from numerics import assert_legacy_agreement, conditioning
 from sqqnn._typing import FloatArray, LabelArray
 from sqqnn.neuron import SqqnnClassifier
 
@@ -38,14 +39,26 @@ def wbcd_signed() -> tuple[FloatArray, FloatArray]:
 def test_matches_legacy_binary_pipeline(
     golden: GoldenLoader, degree: int, l2_penalty: float, scale: bool
 ) -> None:
-    """the tanh of the raw score equals the legacy pipeline decision values."""
+    """the tanh of the raw score equals the legacy pipeline decision values.
+
+    the tolerance follows from the condition number of the design matrix, see
+    the numerics helper. unscaled designs of degree two and three are so ill
+    conditioned that no blas build reproduces another one bit for bit, so the
+    check also compares the residual norm and the predicted labels, which do
+    not depend on the platform.
+    """
     features, labels = wbcd_signed()
     model = SqqnnClassifier(degree=degree, l2_penalty=l2_penalty, scale=scale)
     model.fit(features, labels)
     key = f"wbcd_d{degree}_l{int(l2_penalty > 0)}_s{int(scale)}"
-    expected = golden("classification")[key]
-    assert_allclose(model.expectation(features), expected, rtol=1e-6, atol=1e-9)
-    assert_array_equal(model.predict(features), np.where(expected >= 0.0, 1.0, -1.0))
+    design = model.pipeline_[:-1].transform(features)
+    assert_legacy_agreement(
+        model.expectation(features),
+        golden("classification")[key],
+        labels,
+        model.predict(features),
+        conditioning(design, l2_penalty),
+    )
 
 
 def test_score_contract_relations() -> None:
