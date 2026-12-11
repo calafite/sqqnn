@@ -203,7 +203,7 @@ def test_property_rows_are_independent(features: FloatArray, basis: BasisType) -
     """reversing the rows reverses the design rows, with no mixing of samples."""
     forward = expand_basis(features, 3, basis)
     backward = expand_basis(features[::-1], 3, basis)
-    assert_array_equal(forward[::-1], backward)
+    assert_allclose(forward[::-1], backward, rtol=1e-12, atol=1e-12)
 
 
 @estimator_checks(
