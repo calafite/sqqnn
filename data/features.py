@@ -68,7 +68,6 @@ class FeatureMap:
 
     def _build_fourier(self, x_raw: np.ndarray) -> np.ndarray:
         n_rows, n_cols = x_raw.shape
-        # fourier generates two features (sin, cos) per degree per column
         out_cols: int = 1 + 2 * n_cols * self.degree
         x_mat: np.ndarray = np.ones((n_rows, out_cols))
 
