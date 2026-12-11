@@ -67,7 +67,7 @@ machines", IEEE Transactions on Neural Networks 13(2), 2002,
 [pdf](https://www.csie.ntu.edu.tw/~cjlin/papers/multisvm.pdf). The vote rule
 goes back to Friedman, "Another approach to polychotomous classification",
 Stanford technical report, 1996,
-[announcement](https://mailman.srv.cs.cmu.edu/pipermail/connectionists/1996-October/017387.html).
+[report](https://jerryfriedman.su.domains/ftp/poly.pdf).
 
 `OneVsOne(estimator=None, aggregation="expectation_sum")` evaluates every pair
 model on a sample and combines the results. `Aggregation` is a string enum with
