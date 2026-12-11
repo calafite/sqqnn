@@ -194,11 +194,11 @@ def check_file(path: Path) -> list[Violation]:
 
 def _collect(arguments: list[str]) -> list[Path]:
     """resolve command line arguments into python files."""
-    if arguments:
-        return [Path(argument) for argument in arguments]
+    roots = arguments if arguments else list(DEFAULT_ROOTS)
     found: list[Path] = []
-    for root in DEFAULT_ROOTS:
-        found.extend(sorted(Path(root).rglob("*.py")))
+    for root in roots:
+        path = Path(root)
+        found.extend(sorted(path.rglob("*.py")) if path.is_dir() else [path])
     return found
 
 

@@ -102,3 +102,18 @@ def test_package_modules_need_public_api(tmp_path: Path) -> None:
         check=False,
     )
     assert result.returncode == 0, result.stdout
+
+
+def test_directories_are_searched_recursively(tmp_path: Path) -> None:
+    """a directory argument checks every python file below it."""
+    nested = tmp_path / "pkg" / "inner"
+    nested.mkdir(parents=True)
+    (nested / "broken.py").write_text(GOOD_BODY, encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert "broken.py" in result.stdout
