@@ -1,3 +1,6 @@
+# author: Walter Linhares
+# created: 2026-08-07
+# modified: 2026-12-11
 import os
 from collections.abc import Sequence
 
