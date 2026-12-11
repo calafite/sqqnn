@@ -78,7 +78,8 @@ def test_two_class_scores_follow_the_binary_convention() -> None:
     scores = model.decision_function(features)
     assert scores.shape == (len(features),)
     assert_array_equal((scores > 0).astype(int), model.predict(features))
-    expected = -2.0 * (2.0 * model.pair_probabilities(features)[:, 0] - 1.0)
+    first_class = model.estimators_[0].predict_proba(features)[:, 1]
+    expected = -2.0 * (2.0 * first_class - 1.0)
     assert_allclose(scores, expected)
 
 

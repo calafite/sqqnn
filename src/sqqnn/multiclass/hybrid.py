@@ -122,7 +122,7 @@ class HybridOvaOvo(PairwiseClassifier):
             active = (
                 candidates[:, self.layout_.first] & candidates[:, self.layout_.second]
             )
-        pair_values = expectations(self.pair_probabilities(features, active))
+        pair_values = expectations(self._pair_probabilities(features, active))
         sums = expectation_sums(pair_values, self.layout_)
         if candidates is not None:
             sums = np.where(candidates, sums, -np.inf)

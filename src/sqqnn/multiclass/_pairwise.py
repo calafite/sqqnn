@@ -202,14 +202,16 @@ class PairwiseClassifier(ClassifierMixin, BaseEstimator, ABC):
         checked: FloatArray = validate_data(self, X, reset=False, dtype=np.float64)
         return checked
 
-    def pair_probabilities(
+    def _pair_probabilities(
         self, features: FloatArray, active: NDArray[np.bool_] | None = None
     ) -> FloatArray:
         """evaluate pair models on checked features.
 
-        each model reports the probability that a sample belongs to the first
-        class of its pair, given that it belongs to one of the two. entries
-        that are not evaluated hold one half, which is the neutral value.
+        this is private because it trusts its caller to have validated the
+        features. each model reports the probability that a sample belongs to
+        the first class of its pair, given that it belongs to one of the two.
+        entries that are not evaluated hold one half, which is the neutral
+        value.
 
         params: the features, and optionally a boolean table with one row per
         sample and one column per pair that marks the evaluations to run. no

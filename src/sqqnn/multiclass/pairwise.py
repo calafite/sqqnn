@@ -136,7 +136,7 @@ class OneVsOne(PairwiseClassifier):
 
     def _pair_expectations(self, features: FloatArray) -> FloatArray:
         """evaluate every pair model and map the output onto expectations."""
-        return expectations(self.pair_probabilities(features))
+        return expectations(self._pair_probabilities(features))
 
     def _class_scores(self, features: FloatArray) -> FloatArray:
         """score every class with the chosen aggregation.
@@ -199,7 +199,7 @@ class PairwiseCoupling(PairwiseClassifier):
 
     def _coupled(self, features: FloatArray) -> FloatArray:
         """couple the pair probabilities of checked features."""
-        return coupled_probabilities(self.pair_probabilities(features), self.layout_)
+        return coupled_probabilities(self._pair_probabilities(features), self.layout_)
 
     def predict_proba(self, X: Any) -> FloatArray:
         """estimate the probability of every class.
