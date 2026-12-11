@@ -51,8 +51,10 @@ probabilities = model.predict_proba(X)
 Implementation notes:
 
 - Scores are computed in sample, as in the original method.
-- For two classes the one-versus-rest model is a single binary model, whose
-  score vector becomes one column (`score_features`).
+- For two classes the one-versus-rest model is a single binary model, which
+  gives one score column. `indicator_scores` reads the scores model by model,
+  because the scikit-learn meta-estimator offers a decision function only when
+  every learner has one.
 - The scores of least squares fits sum to a constant over the classes, so their
   covariance matrix is singular. The singular value solver of the library
   discriminant keeps only the directions that vary, and it raises no warning in
@@ -117,8 +119,11 @@ With logistic regression as the binary learner:
   and loses to the nested dichotomies (96.6).
 - Scores come from the training samples, so a learner that overfits gives
   scores that look cleaner than they are on new data.
-- The raw score is used when the learner has a decision function, and the
-  probability of the second class otherwise, which can saturate and tie.
+- The raw score is used when the learner has a decision function. Otherwise the
+  log odds of the clipped probability of the second class are used (clip at
+  1e-7), which are unbounded like a decision function. The plain probability
+  was rejected: it saturates, and on iris with Gaussian naive Bayes the
+  discriminant then reached 66.7 percent instead of 95.3 (training samples).
 - Rejected: a regularised or quadratic discriminant. The method of the paper is
   the linear one, and the library solver already handles the singular
   covariance.

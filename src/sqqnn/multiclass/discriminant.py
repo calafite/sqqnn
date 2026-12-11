@@ -35,7 +35,7 @@ discriminant is added on top of them.
 a single class in the labels raises a value error before any fitting.
 """
 
-from typing import Self
+from typing import Any, Self
 
 import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin
@@ -44,23 +44,51 @@ from sklearn.utils.multiclass import check_classification_targets
 from sklearn.utils.validation import check_is_fitted, validate_data
 
 from sqqnn._typing import FloatArray, LabelArray
-from sqqnn.multiclass._validation import check_labels, default_estimator
+from sqqnn.multiclass._validation import (
+    check_labels,
+    clip_probabilities,
+    default_estimator,
+    positive_probability,
+    raw_score,
+)
 from sqqnn.multiclass.ovr import OneVsRest, one_vs_rest
 
-__all__ = ["FlexibleDiscriminant", "score_features"]
+__all__ = ["FlexibleDiscriminant", "indicator_scores"]
 
 
-def score_features(scores: FloatArray) -> FloatArray:
-    """give the one-versus-rest scores the matrix shape the discriminant needs.
+def _model_score(model: Any, features: FloatArray) -> FloatArray:
+    """read the unbounded score of one binary model.
 
-    the decision function of a one-versus-rest model with two classes is a
-    vector, because a single binary model covers both classes. it becomes one
-    column. scores of more classes already are a matrix and stay as they are.
+    the decision function is used when the model has one. otherwise the log
+    odds of the clipped probability of the positive class stand in, which
+    are unbounded like a decision function and do not saturate at zero or
+    one, so the discriminant keeps differences between confident samples.
 
-    params: scores of shape (n_samples,) or (n_samples, n_classes).
-    returns: array of shape (n_samples, n_features).
+    returns: shape (n_samples,).
     """
-    return np.asarray(scores.reshape(len(scores), -1))
+    if hasattr(model, "decision_function"):
+        return raw_score(model, features)
+    probability = clip_probabilities(positive_probability(model, features))
+    return np.asarray(np.log(probability / (1.0 - probability)))
+
+
+def indicator_scores(scores_model: OneVsRest, features: FloatArray) -> FloatArray:
+    """read the unbounded score of every indicator model of a fitted reduction.
+
+    invariants: every column belongs to the class at the same position. a
+    one-versus-rest model with two classes holds a single binary model, which
+    gives one column.
+
+    algorithm: every binary model is asked for its score, see the helper for
+    the rule. the scores are stacked as columns. this is done model by model
+    because the scikit-learn meta-estimator offers a decision function only
+    when every learner has one.
+
+    params: a fitted one-versus-rest model and the samples.
+    returns: array of shape (n_samples, n_models).
+    """
+    columns = [_model_score(model, features) for model in scores_model.estimators_]
+    return np.asarray(np.column_stack(columns), dtype=np.float64)
 
 
 class FlexibleDiscriminant(ClassifierMixin, BaseEstimator):
@@ -91,7 +119,7 @@ class FlexibleDiscriminant(ClassifierMixin, BaseEstimator):
         check_classification_targets(labels)
         classes, _ = check_labels(labels)
         scores_model = one_vs_rest(learner).fit(features, labels)
-        scores = score_features(scores_model.decision_function(features))
+        scores = indicator_scores(scores_model, features)
         discriminant = LinearDiscriminantAnalysis().fit(scores, labels)
         self.classes_ = classes
         self.scores_model_ = scores_model
@@ -106,7 +134,7 @@ class FlexibleDiscriminant(ClassifierMixin, BaseEstimator):
         check_is_fitted(self)
         features = validate_data(self, X, reset=False, dtype=np.float64)
         scores_model: OneVsRest = self.scores_model_
-        return score_features(scores_model.decision_function(features))
+        return indicator_scores(scores_model, features)
 
     def decision_function(self, X: FloatArray) -> FloatArray:
         """compute the discriminant scores.

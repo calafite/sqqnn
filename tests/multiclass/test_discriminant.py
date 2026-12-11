@@ -20,11 +20,12 @@ from sklearn.exceptions import NotFittedError
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import recall_score
 from sklearn.model_selection import cross_val_score, train_test_split
+from sklearn.naive_bayes import GaussianNB
 
 from conftest import estimator_checks
 from sqqnn._typing import FloatArray, LabelArray
 from sqqnn.multiclass import one_vs_rest
-from sqqnn.multiclass.discriminant import FlexibleDiscriminant, score_features
+from sqqnn.multiclass.discriminant import FlexibleDiscriminant, indicator_scores
 from sqqnn.neuron import SqqnnClassifier
 
 MIDDLE_CLASS = 1
@@ -110,28 +111,36 @@ def test_every_score_column_is_kept() -> None:
     assert model.score(features, labels) >= 0.98
 
 
-def test_score_features_makes_a_matrix() -> None:
-    """a score vector becomes one column and a score matrix is kept."""
-    vector = np.arange(5.0)
-    assert score_features(vector).shape == (5, 1)
-    matrix = np.arange(20.0).reshape(5, 4)
-    assert_array_equal(score_features(matrix), matrix)
+def test_indicator_scores_have_one_column_per_binary_model() -> None:
+    """three classes give three score columns and two classes give one."""
+    features, labels = load_iris(return_X_y=True)
+    three = one_vs_rest().fit(features, labels)
+    scores = indicator_scores(three, features)
+    assert_allclose(scores, three.decision_function(features))
+    pair = one_vs_rest().fit(features[:100], labels[:100])
+    assert indicator_scores(pair, features[:100]).shape == (100, 1)
 
 
-@settings(deadline=None, max_examples=40)
-@given(
-    n_samples=st.integers(min_value=1, max_value=8),
-    n_classes=st.integers(min_value=1, max_value=12),
-)
-def test_property_score_features_keeps_every_value(
-    n_samples: int, n_classes: int
-) -> None:
-    """reshaping loses nothing and always gives a matrix with one row per sample."""
-    scores = np.arange(float(n_samples * n_classes)).reshape(n_samples, n_classes)
-    features = score_features(scores)
-    assert features.shape == (n_samples, n_classes)
-    assert_array_equal(features.ravel(), scores.ravel())
-    assert_array_equal(score_features(scores[:, 0]).ravel(), scores[:, 0])
+def test_indicator_scores_fall_back_to_log_odds() -> None:
+    """a learner without a decision function gives the log odds of its probability."""
+    features, labels = load_iris(return_X_y=True)
+    fitted = one_vs_rest(GaussianNB()).fit(features, labels)
+    scores = indicator_scores(fitted, features)
+    probability = np.clip(
+        fitted.estimators_[1].predict_proba(features)[:, 1], 1e-7, 1.0 - 1e-7
+    )
+    assert scores.shape == (150, 3)
+    assert np.isfinite(scores).all()
+    assert_allclose(scores[:, 1], np.log(probability / (1.0 - probability)))
+
+
+def test_learner_with_probabilities_only_is_supported() -> None:
+    """a learner that has no decision function still works as the first stage."""
+    features, labels = load_iris(return_X_y=True)
+    model = FlexibleDiscriminant(GaussianNB()).fit(features, labels)
+    assert not hasattr(GaussianNB(), "decision_function")
+    assert model.score(features, labels) > 0.9
+    assert_allclose(model.predict_proba(features).sum(axis=1), 1.0)
 
 
 def test_two_classes_are_supported() -> None:
