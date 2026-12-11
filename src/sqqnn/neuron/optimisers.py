@@ -58,6 +58,10 @@ class GradientDescent:
     """plain gradient descent with a fixed step size.
 
     the object keeps no state between steps, so one instance can be reused.
+
+    params: learning_rate is the step size, l2_penalty the ridge weight.
+    raises: ValueError at construction for a non positive rate or a negative
+    penalty.
     """
 
     def __init__(self, learning_rate: float = 0.1, l2_penalty: float = 0.0) -> None:
@@ -78,6 +82,11 @@ class Adam:
     square, correct both for their zero start, then step by the ratio of the
     two. the averages and the step count live in the object, so each training
     run needs its own instance. the object is not safe to share across threads.
+
+    params: the step size, the two decay rates, the division guard epsilon and
+    the l2 penalty.
+    raises: ValueError at construction for a non positive rate or a negative
+    penalty.
     """
 
     def __init__(
