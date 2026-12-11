@@ -266,7 +266,12 @@ that are correlated), with the same random split and seeds. It is loaded with
 
 To reproduce, run `uv run python scripts/benchmark_multilabel.py` for the
 synthetic table and add `--dataset yeast` for the other. The options
-`--samples`, `--labels`, `--seeds` and `--chains` change the problem size.
+`--samples`, `--labels`, `--seeds` and `--chains` change the problem size. The
+yeast data is downloaded from OpenML once and cached by scikit-learn. Without a
+cached copy and without a network connection the script prints the reason and
+exits with status 1. The test suite runs the script only on a tiny synthetic
+problem and replaces the download in its own test, so neither the suite nor CI
+ever touches the network for it.
 
 ## Choosing a method
 

@@ -11,7 +11,8 @@ data seeds. times depend on the machine and its load, the scores do not.
 
 the data is the generator output, or with the dataset option yeast the real
 yeast gene function data from openml, which has correlated labels and needs a
-network connection the first time.
+network connection the first time. without a cached copy and without a
+connection the script prints the reason and exits with status one.
 
 usage: python scripts/benchmark_multilabel.py [--dataset synthetic|yeast]
 [--samples N] [--labels N] [--seeds N] [--chains N]
@@ -23,6 +24,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from urllib.error import URLError
 
 import numpy as np
 from sklearn.base import BaseEstimator
@@ -146,10 +148,18 @@ def load_problem(
     params: the dataset name, and for the synthetic one the sample and label
     counts and the seed of the generator.
     returns: features and an int64 indicator matrix.
-    raises: ValueError for an unknown dataset name.
+    raises: ValueError for an unknown dataset name, ConnectionError when the
+    yeast data is not cached and cannot be downloaded from openml.
     """
     if dataset == YEAST:
-        bunch = fetch_openml("yeast", version=4, as_frame=False)
+        try:
+            bunch = fetch_openml("yeast", version=4, as_frame=False)
+        except (URLError, TimeoutError) as error:
+            raise ConnectionError(
+                "the yeast data is not cached and could not be downloaded from "
+                f"openml ({error}); connect to the network once or use the "
+                f"'{SYNTHETIC}' dataset"
+            ) from error
         return bunch.data.astype(np.float64), bunch.target.astype(np.int64)
     if dataset != SYNTHETIC:
         raise ValueError(f"dataset must be '{SYNTHETIC}' or '{YEAST}', got {dataset!r}")
@@ -219,7 +229,8 @@ def main(arguments: list[str]) -> int:
     """run the benchmark and print the table.
 
     params: command line arguments, see the module description.
-    returns: process exit status, zero on success.
+    returns: process exit status, zero on success and one when the yeast data
+    cannot be loaded, with the reason printed to the error stream.
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", choices=[SYNTHETIC, YEAST], default=SYNTHETIC)
@@ -229,10 +240,14 @@ def main(arguments: list[str]) -> int:
     parser.add_argument("--chains", type=int, default=10)
     options = parser.parse_args(arguments)
     setups = [Setup(seed, options.chains) for seed in range(options.seeds)]
-    runs = [
-        run_seed(options.dataset, options.samples, options.labels, setup)
-        for setup in setups
-    ]
+    try:
+        runs = [
+            run_seed(options.dataset, options.samples, options.labels, setup)
+            for setup in setups
+        ]
+    except ConnectionError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
     print(format_table(average(runs)))
     return 0
 
