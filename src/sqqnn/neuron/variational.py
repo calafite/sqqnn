@@ -1,6 +1,6 @@
 import numpy as np
 
-from core.projections import ProjectionOperations, TrigState
+from sqqnn.neuron.projections import ProjectionOperations, TrigState
 
 Gradient = np.ndarray | float
 

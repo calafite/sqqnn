@@ -9,8 +9,8 @@ from tracking.records import Hyperparameters, Model, RunMetrics, RunRecord
 from tracking.tracker import ExperimentTracker
 from training.pipeline import ClassificationPipeline, RegressionPipeline
 from utils.search import GridSearch
-from utils.styling import OutputFormatter
-from visualisation.plots import Visualiser
+from sqqnn.visualisation.styling import OutputFormatter
+from sqqnn.visualisation.plots import Visualiser
 
 
 class PipelineRunner(Protocol):

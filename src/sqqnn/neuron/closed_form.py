@@ -2,8 +2,8 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from core.network import RegNet
-from training.optimisers import AdamOptimiser, Optimiser, Parameter
+from sqqnn.neuron.variational import RegNet
+from sqqnn.neuron.optimisers import AdamOptimiser, Optimiser, Parameter
 from utils.shared import SharedRNG
 
 
