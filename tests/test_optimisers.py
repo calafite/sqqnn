@@ -18,6 +18,11 @@ from sqqnn.neuron.optimisers import (
     make_optimiser,
 )
 
+AWAY_FROM_ZERO = arrays(
+    np.float64,
+    st.integers(1, 6),
+    elements=st.floats(min_value=0.5, max_value=10.0),
+)
 VECTORS = arrays(
     np.float64,
     st.integers(1, 6),
@@ -96,14 +101,20 @@ def test_property_zero_gradient_is_a_fixed_point(parameters: FloatArray) -> None
 
 
 @settings(deadline=None, max_examples=40)
-@given(start=VECTORS)
-def test_property_both_minimise_a_quadratic(start: FloatArray) -> None:
-    """both optimisers reduce the squared norm of a simple quadratic bowl."""
+@given(start=AWAY_FROM_ZERO, sign=st.sampled_from([-1.0, 1.0]))
+def test_property_both_minimise_a_quadratic(start: FloatArray, sign: float) -> None:
+    """both optimisers reduce the squared norm of a quadratic bowl.
+
+    the start stays away from the minimum, because adam takes steps of about the
+    learning rate whatever the size of the gradient, so near the minimum it
+    circles at that distance instead of shrinking further.
+    """
+    signed = sign * start
     for optimiser in (GradientDescent(learning_rate=0.1), Adam(learning_rate=0.1)):
-        position = start.copy()
+        position = signed.copy()
         for _ in range(200):
             position = optimiser.update(position, 2.0 * position)
-        assert np.sum(position**2) <= np.sum(start**2) + 1e-9
+        assert np.sum(position**2) < np.sum(signed**2)
 
 
 @pytest.mark.parametrize(
