@@ -1,3 +1,6 @@
+# author: Walter Linhares
+# created: 2026-08-06
+# modified: 2026-12-11
 from typing import Protocol
 
 import numpy as np
