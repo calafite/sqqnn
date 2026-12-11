@@ -1,3 +1,6 @@
+# author: Walter Linhares
+# created: 2026-08-05
+# modified: 2026-12-11
 import enum
 
 import numpy as np
@@ -44,10 +47,10 @@ class FeatureMap:
         x_mat: np.ndarray = np.ones((n_rows, out_cols))
 
         if self.degree >= 1:
-            # T_1(x) = x
+            # t_1(x) = x
             x_mat[:, 1 : 1 + n_cols] = x_raw
 
-        # T_k(x) = 2x * T_{k-1}(x) - T_{k-2}(x)
+        # t_k(x) = 2x * t_{k-1}(x) - t_{k-2}(x)
         for k in range(2, self.degree + 1):
             start_idx: int = 1 + (k - 1) * n_cols
             end_idx: int = 1 + k * n_cols
