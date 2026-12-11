@@ -3,20 +3,55 @@
 # modified: 2026-12-11
 """end to end tests of the experiments and of the command line."""
 
+import math
 import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
+from numerics import Conditioning, conditioning
 from sqqnn.experiments import (
     ExperimentName,
     ExperimentOptions,
     run_experiment,
 )
 from sqqnn.experiments.__main__ import build_parser, main, prefer_gl_renderer
+from sqqnn.experiments.datasets import digits_holdout, wbcd_data
+from sqqnn.neuron import SqqnnClassifier
 
 NO_PLOTS = ExperimentOptions(plots=False)
+RUN_LINE = re.compile(r"Run \[degree=(\d)\]: (\d\.\d+) ± (\d\.\d+)")
+WBCD_DEGREES = [1, 2, 3, 4]
+WBCD_SAMPLES = 569
+WBCD_FOLD_SIZE = 57
+WBCD_FOLDS = 10
+FLIP_SAMPLES = 3
+EXACT_BELOW = 1e-6
+PRINT_PRECISION = 1e-4
+MEAN_SLACK = FLIP_SAMPLES / WBCD_SAMPLES
+DEVIATION_SLACK = FLIP_SAMPLES / WBCD_FOLD_SIZE / math.sqrt(WBCD_FOLDS)
+
+
+@dataclass(frozen=True)
+class Score:
+    """a mean and a standard deviation over the folds, as printed."""
+
+    mean: float
+    deviation: float
+
+
+LEGACY_WBCD = {
+    1: Score(0.9596, 0.0248),
+    2: Score(0.9561, 0.0263),
+    3: Score(0.9614, 0.0232),
+    4: Score(0.9614, 0.0322),
+}
+LEGACY_BEST = LEGACY_WBCD[4]
+DIGITS_DEGREES = [1, 2, 3]
+DIGITS_TEST_SAMPLES = 360
+LEGACY_DIGITS = {1: 0.9444, 2: 0.9556, 3: 0.9556}
 
 
 def plain(text: str) -> str:
@@ -24,29 +59,210 @@ def plain(text: str) -> str:
     return re.sub(r"\x1b\[[0-9;]*m", "", text)
 
 
-def test_wbcd_reproduces_the_owner_protocol_and_legacy_scores() -> None:
-    """10-fold stratified cross validation gives the legacy means and deviations."""
+def parse_runs(text: str) -> dict[int, Score]:
+    """read the mean and deviation printed for each degree.
+
+    raises: AssertionError when a degree from one to four is missing.
+    """
+    runs = {
+        int(degree): Score(float(mean), float(deviation))
+        for degree, mean, deviation in RUN_LINE.findall(text)
+    }
+    assert sorted(runs) == WBCD_DEGREES, f"unexpected runs {sorted(runs)}"
+    return runs
+
+
+def unscaled_solve(degree: int) -> Conditioning:
+    """conditioning of the unscaled wbcd design of one degree.
+
+    the experiment fits unscaled features, so this is the conditioning of the
+    full data design. a cross validation fold fits a subset of the rows and has
+    a similar condition number.
+    """
+    data = wbcd_data()
+    model = SqqnnClassifier(degree=degree, scale=False)
+    model.fit(data.features, data.labels)
+    design = model.pipeline_[:-1].transform(data.features)
+    return conditioning(design, 0.0)
+
+
+def is_exact(solve: Conditioning) -> bool:
+    """whether printed scores of this solve are a valid golden value.
+
+    that needs a full rank design and a tight output tolerance.
+    """
+    return not solve.deficient and solve.tolerance < EXACT_BELOW
+
+
+def assert_score(degree: int, actual: Score, legacy: Score) -> None:
+    """compare one reported score with its legacy value.
+
+    a degree with a tight solve must match the printed legacy digits exactly.
+    any other degree may differ by the score of a few samples, see the scores
+    test.
+    """
+    if is_exact(unscaled_solve(degree)):
+        assert actual == legacy, f"degree {degree}: {actual} != {legacy}"
+        return
+    mean_gap = abs(actual.mean - legacy.mean)
+    deviation_gap = abs(actual.deviation - legacy.deviation)
+    assert mean_gap <= MEAN_SLACK + PRINT_PRECISION, (
+        f"degree {degree}: mean {actual.mean} is more than {FLIP_SAMPLES} "
+        f"samples from {legacy.mean}"
+    )
+    assert deviation_gap <= DEVIATION_SLACK + PRINT_PRECISION, (
+        f"degree {degree}: deviation {actual.deviation} is too far from "
+        f"{legacy.deviation}"
+    )
+
+
+@pytest.fixture(scope="module")
+def wbcd_text() -> str:
+    """run the wbcd experiment once and give its report without colour codes."""
     report = run_experiment("wbcd", NO_PLOTS)
-    text = plain("\n".join(report.lines))
-    assert "10-FOLD CV" in text
-    assert "Run [degree=1]: 0.9596 ± 0.0248" in text
-    assert "Run [degree=2]: 0.9561 ± 0.0263" in text
-    assert "Run [degree=3]: 0.9614 ± 0.0232" in text
-    assert "Run [degree=4]: 0.9614 ± 0.0322" in text
-    assert "Best Degree: 4" in text
-    assert "Primary Score (10-Fold CV): 0.9614 ± 0.0322" in text
-    assert "Sensitivity" in text
-    assert "Specificity" in text
     assert report.plots == []
+    return plain("\n".join(report.lines))
 
 
-def test_digits_reproduces_legacy_scores() -> None:
-    """the one-versus-rest digits run gives the legacy test accuracies."""
-    text = plain("\n".join(run_experiment(ExperimentName.DIGITS, NO_PLOTS).lines))
-    assert "Run [degree=1]: 0.9444" in text
-    assert "Run [degree=2]: 0.9556" in text
-    assert "Run [degree=3]: 0.9556" in text
-    assert "Best Degree: 2" in text
+def test_wbcd_follows_the_owner_protocol(wbcd_text: str) -> None:
+    """the report names the 10-fold protocol and every metric of the owner.
+
+    the exact legacy score of degree one, tested below, also pins the fold
+    split: stratified, shuffled with seed 42. a different split moves it.
+    """
+    assert "10-FOLD CV" in wbcd_text
+    assert "Sensitivity" in wbcd_text
+    assert "Specificity" in wbcd_text
+    assert "F1 Score" in wbcd_text
+    assert sorted(parse_runs(wbcd_text)) == WBCD_DEGREES
+
+
+def test_wbcd_degree_one_reproduces_the_legacy_digits_exactly(wbcd_text: str) -> None:
+    """the well conditioned degree matches the printed legacy score digit by digit.
+
+    degree one has a tight tolerance, so its folds cannot change a label on any
+    platform and the printed text is a valid golden value.
+    """
+    assert is_exact(unscaled_solve(1))
+    assert "Run [degree=1]: 0.9596 ± 0.0248" in wbcd_text
+
+
+@pytest.mark.parametrize("degree", WBCD_DEGREES)
+def test_wbcd_scores_match_legacy_within_numerical_tolerance(
+    wbcd_text: str, degree: int
+) -> None:
+    """each degree reproduces its legacy score as far as the numerics allow.
+
+    cross validation accuracy is a count of correct held-out labels, so it only
+    changes when a sample sits so close to the decision boundary that rounding
+    decides its sign. the unscaled designs of degree two to four have condition
+    numbers from 1e11 to 1e17 and, for degree three and four, are numerically
+    rank deficient. their weights then depend on the blas build, and seven
+    openblas kernels were measured to move the degree four
+    mean between 0.9596, 0.9614 and 0.9649, which is up to two samples out of
+    569, and its deviation between 0.0294 and 0.0322. the allowed difference
+    is three samples for the mean, and for the deviation the most that three
+    wrong samples in one fold can move it. a wrong solver moves the scores by
+    far more. degrees one to three were identical on every kernel measured.
+    """
+    actual = parse_runs(wbcd_text)[degree]
+    assert_score(degree, actual, LEGACY_WBCD[degree])
+
+
+def test_wbcd_best_degree_is_consistent_with_its_runs(wbcd_text: str) -> None:
+    """the primary score is the run of the best degree and near the legacy best.
+
+    which of degree three and four wins depends on a one sample difference
+    that the platform may decide, so only the consistency of the report and the
+    closeness to the legacy best score are required.
+    """
+    runs = parse_runs(wbcd_text)
+    best = re.search(r"Best Degree: (\d)", wbcd_text)
+    primary = re.search(r"Primary Score \(10-Fold CV\): (\S+) ± (\S+)", wbcd_text)
+    assert best is not None
+    assert primary is not None
+    chosen = runs[int(best[1])]
+    assert Score(float(primary[1]), float(primary[2])) == chosen
+    assert chosen.mean == max(score.mean for score in runs.values())
+    assert abs(chosen.mean - LEGACY_BEST.mean) <= MEAN_SLACK + PRINT_PRECISION
+
+
+def test_wbcd_parser_rejects_an_incomplete_report() -> None:
+    """a report that lacks a degree is an error and not a silent pass."""
+    with pytest.raises(AssertionError, match="unexpected runs"):
+        parse_runs("Run [degree=1]: 0.9000 ± 0.0100")
+
+
+def test_score_comparison_is_exact_for_the_well_conditioned_degree() -> None:
+    """one sample of difference in degree one is caught, in degree four it is not."""
+    legacy = LEGACY_WBCD[1]
+    with pytest.raises(AssertionError, match="degree 1"):
+        assert_score(1, Score(legacy.mean + 0.0018, legacy.deviation), legacy)
+    one_sample = LEGACY_WBCD[4]
+    assert_score(4, Score(one_sample.mean + 0.0018, one_sample.deviation), one_sample)
+
+
+def test_score_comparison_still_rejects_a_wrong_solver() -> None:
+    """a score ten samples away is rejected even for the ill conditioned degree."""
+    legacy = LEGACY_WBCD[4]
+    with pytest.raises(AssertionError, match="mean"):
+        assert_score(
+            4, Score(legacy.mean - 10 / WBCD_SAMPLES, legacy.deviation), legacy
+        )
+
+
+@pytest.fixture(scope="module")
+def digits_text() -> str:
+    """run the digits experiment once and give its report without colour codes."""
+    return plain("\n".join(run_experiment(ExperimentName.DIGITS, NO_PLOTS).lines))
+
+
+def digits_solve(degree: int) -> Conditioning:
+    """conditioning of the scaled digits design of one degree on the train part."""
+    train = digits_holdout().train
+    model = SqqnnClassifier(degree=degree, scale=True)
+    model.fit(train.features, (train.labels == 0).astype(int))
+    return conditioning(model.pipeline_[:-1].transform(train.features), 0.0)
+
+
+@pytest.mark.parametrize("degree", DIGITS_DEGREES)
+def test_digits_scores_match_legacy_within_numerical_tolerance(
+    digits_text: str, degree: int
+) -> None:
+    """the one-versus-rest digits run gives the legacy test accuracies.
+
+    some pixels of the digits are constant in the training part, so the scaled
+    designs of every degree are rank deficient. a test image that has ink on
+    such a pixel lies outside the training rows and multiplies rounding noise
+    of the weights. seven openblas kernels moved the degree
+    two accuracy by one test image out of 360, from 0.9556 to 0.9528. the
+    allowed difference is three images, and the printed digits are not a valid
+    golden value to the last place.
+    """
+    assert digits_solve(degree).deficient
+    match = re.search(rf"Run \[degree={degree}\]: (\d\.\d+)", digits_text)
+    assert match is not None
+    allowed = FLIP_SAMPLES / DIGITS_TEST_SAMPLES + PRINT_PRECISION
+    assert abs(float(match[1]) - LEGACY_DIGITS[degree]) <= allowed
+
+
+def test_digits_best_degree_is_consistent_with_its_runs(digits_text: str) -> None:
+    """the primary score is the best run, whichever of the tied degrees wins.
+
+    degrees two and three differ by one test image, so the platform may decide
+    which one is reported as the best.
+    """
+    runs = {
+        int(degree): float(score)
+        for degree, score in re.findall(r"Run \[degree=(\d)\]: (\d\.\d+)", digits_text)
+    }
+    best = re.search(r"Best Degree: (\d)", digits_text)
+    primary = re.search(r"Primary Score: (\d\.\d+)", digits_text)
+    assert sorted(runs) == DIGITS_DEGREES
+    assert best is not None
+    assert primary is not None
+    assert float(primary[1]) == runs[int(best[1])] == max(runs.values())
+    assert int(best[1]) in {2, 3}
 
 
 def test_xor_is_learned() -> None:

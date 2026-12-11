@@ -332,8 +332,9 @@ Versioning follows SemVer. The changelog is `CHANGELOG.md`.
   outputs of the pre-refactor code (feature matrices, classifier decision values
   for binary and multiclass data, least squares weights, gradients and seeded
   regression fits). See `tests/fixtures/README.md` for provenance. The new
-  package reproduces them to between 1e-6 and exact equality, with the two
-  documented exceptions below.
+  package reproduces them within a tolerance derived from the condition number
+  of each design matrix, see "Numerical reproducibility" below, with the
+  documented exceptions after it.
 - Property based tests (hypothesis) on the basis expansion (no cross terms,
   Chebyshev equals cosine of the angle, Fourier bounded), the scaler, the
   optimisers, the neuron (recovers consistent targets), the projections (analytic
@@ -346,6 +347,56 @@ Versioning follows SemVer. The changelog is `CHANGELOG.md`.
   neuron accepts only targets in minus one to one by design.
 - The readme examples are executed by a test.
 - The conventions checker has its own tests.
+
+### Numerical reproducibility
+
+Results of the closed form fit are reproducible across machines only as far as
+the problem is well conditioned. No BLAS or LAPACK build promises the same bits
+as another one, and the standard library `pow`, `sin` and `cos` are accurate to
+about one ulp, not exactly rounded. For this reason no test demands bitwise
+equality across platforms.
+
+What to expect:
+
+- Unscaled polynomial designs are ill conditioned. On the breast cancer data
+  the unscaled design has a condition number of about 1.5e6 at degree 1, 2.4e11
+  at degree 2 and 1e17 at degree 3, where it is also numerically rank deficient
+  (rank 64 of 91 columns). Scaling to minus one to one brings every one of them
+  below 3e3. The default `scale=True` therefore gives stable results.
+- Fitted values on the training rows change by at most about the condition
+  number times 2.2e-16. For the unscaled degree 3 design that is up to 1e-3 in
+  the output, and seven OpenBLAS kernels (Haswell, SkylakeX, Sandybridge,
+  Nehalem, Prescott, Zen and Core2) moved it by up to
+  2.4e-4. Scores on held out rows are counts of correct labels, so they can
+  move by a few samples: the unscaled degree 4 cross validation mean on the
+  breast cancer data was 0.9596, 0.9614 or 0.9649 depending on the kernel (up
+  to two samples of 569), and its deviation 0.0294 to 0.0322. Rank deficient
+  scaled designs, such as the digits with constant pixels, can move an accuracy
+  by one test image.
+- To get reproducible results, keep `scale=True`, or add a small `l2_penalty`.
+  A ridge penalty removes the rank deficiency. Report unscaled high degree
+  scores with this uncertainty in mind.
+
+How the tests handle it (`tests/numerics.py`, tested in
+`tests/test_numerics.py`):
+
+- Feature matrices are compared with `assert_array_max_ulp`, with a bound of 4
+  ulps.
+- Legacy differential tests compute the condition number of the design that is
+  actually solved: the ratio of the largest singular value to the smallest one
+  the pseudo inverse keeps, or the condition number of the ridge normal
+  equations. The tolerance on the output is 16 times that number times machine
+  epsilon, with a floor of 1e-9, so well conditioned cases stay tight, and a
+  ceiling of 1e-2, because a larger error is a wrong solver and not rounding.
+  The residual norm and the predicted labels are compared too, and labels may
+  differ only for samples within the tolerance of the decision boundary.
+- A mutant solver without the inverse tanh, and one with a wrong penalty, are
+  part of the suite and must be rejected by these checks.
+- Cross validation and holdout scores are exact only where the design has full
+  rank and a tight tolerance. Elsewhere they are compared within three samples.
+- To see the platform effect on one machine, run the tests with
+  `OPENBLAS_CORETYPE=Haswell` (or `Zen`, `Core2`, `Sandybridge`) and
+  `OMP_NUM_THREADS=1`.
 
 Documented deviations from the legacy outputs:
 
@@ -374,7 +425,10 @@ Other intentional behavior changes:
 - Compare against the legacy numbers with the fixtures, for example
   `np.load("tests/fixtures/legacy_classification.npz")`.
 - Ill conditioned fits: inspect `np.linalg.svd` of the design matrix. A scaled
-  input (`scale=True`) is almost always better conditioned.
+  input (`scale=True`) is almost always better conditioned. Results of unscaled
+  high degree fits can differ across BLAS builds, see "Numerical
+  reproducibility". `OPENBLAS_CORETYPE=Haswell` reproduces such a difference on
+  a single machine.
 - Gradient problems: the property test of the projections compares analytic and
   finite difference derivatives, and the same test on the loss localises a wrong
   term.

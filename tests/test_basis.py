@@ -3,6 +3,7 @@
 # modified: 2026-12-11
 """tests for the basis expansion: differential, edge cases and properties."""
 
+import math
 from collections.abc import Callable
 
 import numpy as np
@@ -10,7 +11,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
-from numpy.testing import assert_allclose, assert_array_equal
+from numpy.testing import assert_allclose, assert_array_equal, assert_array_max_ulp
 from sklearn.exceptions import NotFittedError
 
 from conftest import GoldenLoader, estimator_checks
@@ -18,6 +19,7 @@ from sqqnn._typing import FloatArray
 from sqqnn.features import BasisExpansion, BasisType, expand_basis, feature_names
 
 BASES = [BasisType.STANDARD, BasisType.CHEBYSHEV, BasisType.FOURIER]
+MAX_ULPS = 4
 UNIT_FLOATS = st.floats(min_value=-1.0, max_value=1.0, allow_nan=False)
 MATRICES = arrays(
     np.float64,
@@ -31,11 +33,40 @@ MATRICES = arrays(
 def test_matches_legacy_feature_map(
     golden: GoldenLoader, basis: BasisType, degree: int
 ) -> None:
-    """the expansion reproduces the golden legacy matrices bit for bit."""
+    """the expansion reproduces the golden legacy matrices to a few ulps.
+
+    equality of every bit is not a valid invariant across machines. the power,
+    sine and cosine functions come from the math library of the platform or
+    from vectorised numpy kernels, and their results are only promised to be
+    accurate to within about one unit in the last place. the golden matrices
+    come from one machine, so another one may round a single element to the
+    neighbouring float. a runner with the same locked versions differed by
+    exactly one ulp in two standard bases. the bound of four ulps allows an
+    error of two on each side and stays far below any mistake in a formula,
+    which moves values by many orders of magnitude more.
+    """
     fixture = golden("features")
     expected = fixture[f"{basis.value}_{degree}"]
     actual = expand_basis(fixture["input"], degree, basis)
-    assert_array_equal(actual, expected)
+    assert_array_max_ulp(actual, expected, maxulp=MAX_ULPS)
+
+
+@pytest.mark.parametrize("degree", [2, 3, 4])
+def test_other_power_implementations_stay_within_the_ulp_bound(
+    golden: GoldenLoader, degree: int
+) -> None:
+    """the libm power and a repeated product differ by an ulp and are accepted.
+
+    this reproduces on one machine the kind of difference that another
+    platform shows. a relative error of one part in a trillion is a real
+    mistake and is rejected.
+    """
+    inputs = golden("features")["input"]
+    block = expand_basis(inputs, degree, "standard")[:, -inputs.shape[1] :]
+    libm = np.array([[math.pow(value, degree) for value in row] for row in inputs])
+    assert_array_max_ulp(libm, block, maxulp=MAX_ULPS)
+    with pytest.raises(AssertionError):
+        assert_array_max_ulp(block * (1.0 + 1e-12), block, maxulp=MAX_ULPS)
 
 
 @pytest.mark.parametrize("basis", BASES)

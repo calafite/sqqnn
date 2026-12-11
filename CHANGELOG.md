@@ -21,10 +21,13 @@ All notable changes to this project are documented here. The format follows
   digits experiments. The wbcd experiment keeps the stratified 10-fold
   protocol.
 - Tests: golden fixtures from the legacy code, property based tests and the
-  scikit-learn estimator checks.
+  scikit-learn estimator checks. Differential tests compare within tolerances
+  derived from the conditioning of each design matrix, so they hold across BLAS
+  builds and Python versions.
 - Ruff, strict mypy, pre-commit, GitHub Actions and
   `scripts/check_conventions.py`.
-- Documentation: `README.md`, `docs/architecture.md` and a copy of the source
+- Documentation: `README.md`, `docs/architecture.md` (with a note on numerical
+  reproducibility of unscaled high degree fits) and a copy of the source
   paper in `docs/paper.pdf`.
 
 ### Changed
