@@ -1,128 +1,179 @@
 # author: Walter Linhares
 # created: 2026-08-05
 # modified: 2026-12-11
-from typing import NamedTuple
+"""closed form output and derivatives of the full single-qubit neuron.
+
+the full neuron applies three data dependent rotations, set by the angles
+alpha, beta and gamma, and two trainable rotations, set by theta and omega.
+its expectation value is a sum of five products, each of one parameter
+dependent weight and one data dependent term:
+
+output = sum over five terms of weight times term.
+
+the module computes the output and the partial derivatives of the output with
+respect to every angle, from sines and cosines evaluated once per call.
+"""
+
+from dataclasses import dataclass
 
 import numpy as np
 
+from sqqnn._typing import FloatArray
 
-class TrigState(NamedTuple):
-    sa: np.ndarray
-    ca: np.ndarray
-    sb: np.ndarray
-    cb: np.ndarray
-    sg: np.ndarray
-    cg: np.ndarray
-    st: float
-    ct: float
-    sw: float
-    cw: float
+__all__ = [
+    "Derivatives",
+    "TrigState",
+    "compute_derivatives",
+    "compute_output",
+    "make_state",
+]
 
 
-class ProjectionOperations:
-    @staticmethod
-    def make_state(
-        alpha: np.ndarray,
-        beta: np.ndarray,
-        gamma: np.ndarray,
-        theta: float,
-        omega: float,
-    ) -> TrigState:
-        # caches trigonometric evaluations
-        return TrigState(
-            np.sin(alpha),
-            np.cos(alpha),
-            np.sin(beta),
-            np.cos(beta),
-            np.sin(gamma),
-            np.cos(gamma),
-            float(np.sin(theta)),
-            float(np.cos(theta)),
-            float(np.sin(omega)),
-            float(np.cos(omega)),
-        )
+@dataclass(frozen=True)
+class TrigState:
+    """sines and cosines of every angle, computed once and reused.
 
-    @staticmethod
-    def _get_vw(s: TrigState) -> tuple[np.ndarray, np.ndarray]:
-        # groups data dependent features
-        v1: np.ndarray = s.cb
-        v2: np.ndarray = -s.ca * s.sb
-        v3: np.ndarray = -s.sb * s.cg
-        v4: np.ndarray = s.sa * s.sg
-        v5: np.ndarray = -s.ca * s.cb * s.cg
-        v_mat: np.ndarray = np.array([v1, v2, v3, v4, v5])
+    the three data angles hold one value per sample. the two parameter angles
+    are single numbers.
+    """
 
-        # groups parameter dependent weights
-        w1: float = s.ct * s.cw
-        w2: float = s.st * s.cw
-        w3: float = s.ct * s.sw
-        w4: float = s.st * s.sw
-        w5: float = s.st * s.sw
-        w_vec: np.ndarray = np.array([w1, w2, w3, w4, w5])
+    sin_alpha: FloatArray
+    cos_alpha: FloatArray
+    sin_beta: FloatArray
+    cos_beta: FloatArray
+    sin_gamma: FloatArray
+    cos_gamma: FloatArray
+    sin_theta: float
+    cos_theta: float
+    sin_omega: float
+    cos_omega: float
 
-        return v_mat, w_vec
 
-    @staticmethod
-    def compute_output(s: TrigState) -> np.ndarray:
-        # returns sum of grouped terms via dot product
-        v_mat, w_vec = ProjectionOperations._get_vw(s)
-        return np.asarray(w_vec @ v_mat)
+@dataclass(frozen=True)
+class Derivatives:
+    """partial derivatives of the output, one value per sample for each angle."""
 
-    @staticmethod
-    def compute_derivatives(
-        s: TrigState,
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        v_mat, w_vec = ProjectionOperations._get_vw(s)
+    alpha: FloatArray
+    beta: FloatArray
+    gamma: FloatArray
+    theta: FloatArray
+    omega: FloatArray
 
-        n_samples: int = s.sa.shape[0]
-        z_arr: np.ndarray = np.zeros(n_samples)
 
-        # computes alpha partials
-        da1: np.ndarray = z_arr
-        da2: np.ndarray = s.sa * s.sb
-        da3: np.ndarray = z_arr
-        da4: np.ndarray = s.ca * s.sg
-        da5: np.ndarray = s.sa * s.cb * s.cg
-        da_mat: np.ndarray = np.array([da1, da2, da3, da4, da5])
+def make_state(
+    alpha: FloatArray, beta: FloatArray, gamma: FloatArray, theta: float, omega: float
+) -> TrigState:
+    """evaluate the sine and cosine of every angle.
 
-        # computes beta partials
-        db1: np.ndarray = -s.sb
-        db2: np.ndarray = -s.ca * s.cb
-        db3: np.ndarray = -s.cb * s.cg
-        db4: np.ndarray = z_arr
-        db5: np.ndarray = s.ca * s.sb * s.cg
-        db_mat: np.ndarray = np.array([db1, db2, db3, db4, db5])
+    params: the three data angles per sample and the two parameter angles.
+    returns: the cached trigonometric values.
+    """
+    return TrigState(
+        sin_alpha=np.sin(alpha),
+        cos_alpha=np.cos(alpha),
+        sin_beta=np.sin(beta),
+        cos_beta=np.cos(beta),
+        sin_gamma=np.sin(gamma),
+        cos_gamma=np.cos(gamma),
+        sin_theta=float(np.sin(theta)),
+        cos_theta=float(np.cos(theta)),
+        sin_omega=float(np.sin(omega)),
+        cos_omega=float(np.cos(omega)),
+    )
 
-        # computes gamma partials
-        dg1: np.ndarray = z_arr
-        dg2: np.ndarray = z_arr
-        dg3: np.ndarray = s.sb * s.sg
-        dg4: np.ndarray = s.sa * s.cg
-        dg5: np.ndarray = s.ca * s.cb * s.sg
-        dg_mat: np.ndarray = np.array([dg1, dg2, dg3, dg4, dg5])
 
-        # computes theta partials
-        dt1: float = -s.st * s.cw
-        dt2: float = s.ct * s.cw
-        dt3: float = -s.st * s.sw
-        dt4: float = s.ct * s.sw
-        dt5: float = s.ct * s.sw
-        dt_vec: np.ndarray = np.array([dt1, dt2, dt3, dt4, dt5])
+def _data_terms(state: TrigState) -> FloatArray:
+    """stack the five data dependent terms, one row per term."""
+    first = state.cos_beta
+    second = -state.cos_alpha * state.sin_beta
+    third = -state.sin_beta * state.cos_gamma
+    fourth = state.sin_alpha * state.sin_gamma
+    fifth = -state.cos_alpha * state.cos_beta * state.cos_gamma
+    return np.array([first, second, third, fourth, fifth])
 
-        # computes omega partials
-        dw1: float = -s.ct * s.sw
-        dw2: float = -s.st * s.sw
-        dw3: float = s.ct * s.cw
-        dw4: float = s.st * s.cw
-        dw5: float = s.st * s.cw
-        dw_vec: np.ndarray = np.array([dw1, dw2, dw3, dw4, dw5])
 
-        # evaluates chain rules via vector products
-        da: np.ndarray = w_vec @ da_mat
-        db: np.ndarray = w_vec @ db_mat
-        dg: np.ndarray = w_vec @ dg_mat
+def _weights(state: TrigState) -> FloatArray:
+    """collect the five parameter dependent weights.
 
-        dt: np.ndarray = dt_vec @ v_mat
-        dw: np.ndarray = dw_vec @ v_mat
+    the last two weights are equal by construction of the circuit.
+    """
+    first = state.cos_theta * state.cos_omega
+    second = state.sin_theta * state.cos_omega
+    third = state.cos_theta * state.sin_omega
+    fourth = state.sin_theta * state.sin_omega
+    return np.array([first, second, third, fourth, fourth])
 
-        return da, db, dg, dt, dw
+
+def _alpha_partials(state: TrigState) -> FloatArray:
+    """derivatives of the five data terms with respect to alpha."""
+    zeros = np.zeros_like(state.sin_alpha)
+    second = state.sin_alpha * state.sin_beta
+    fourth = state.cos_alpha * state.sin_gamma
+    fifth = state.sin_alpha * state.cos_beta * state.cos_gamma
+    return np.array([zeros, second, zeros, fourth, fifth])
+
+
+def _beta_partials(state: TrigState) -> FloatArray:
+    """derivatives of the five data terms with respect to beta."""
+    zeros = np.zeros_like(state.sin_alpha)
+    first = -state.sin_beta
+    second = -state.cos_alpha * state.cos_beta
+    third = -state.cos_beta * state.cos_gamma
+    fifth = state.cos_alpha * state.sin_beta * state.cos_gamma
+    return np.array([first, second, third, zeros, fifth])
+
+
+def _gamma_partials(state: TrigState) -> FloatArray:
+    """derivatives of the five data terms with respect to gamma."""
+    zeros = np.zeros_like(state.sin_alpha)
+    third = state.sin_beta * state.sin_gamma
+    fourth = state.sin_alpha * state.cos_gamma
+    fifth = state.cos_alpha * state.cos_beta * state.sin_gamma
+    return np.array([zeros, zeros, third, fourth, fifth])
+
+
+def _theta_partials(state: TrigState) -> FloatArray:
+    """derivatives of the five weights with respect to theta."""
+    first = -state.sin_theta * state.cos_omega
+    second = state.cos_theta * state.cos_omega
+    third = -state.sin_theta * state.sin_omega
+    fourth = state.cos_theta * state.sin_omega
+    return np.array([first, second, third, fourth, fourth])
+
+
+def _omega_partials(state: TrigState) -> FloatArray:
+    """derivatives of the five weights with respect to omega."""
+    first = -state.cos_theta * state.sin_omega
+    second = -state.sin_theta * state.sin_omega
+    third = state.cos_theta * state.cos_omega
+    fourth = state.sin_theta * state.cos_omega
+    return np.array([first, second, third, fourth, fourth])
+
+
+def compute_output(state: TrigState) -> FloatArray:
+    """evaluate the expectation value for every sample.
+
+    returns: one value per sample, always between minus one and one.
+    """
+    return np.asarray(_weights(state) @ _data_terms(state))
+
+
+def compute_derivatives(state: TrigState) -> Derivatives:
+    """evaluate the partial derivatives of the output for every sample.
+
+    algorithm: the data angles only change the data terms, so their
+    derivatives are the weights times the term derivatives. the parameter
+    angles only change the weights, so their derivatives are the weight
+    derivatives times the data terms.
+
+    returns: one array per angle with one value per sample.
+    """
+    weights = _weights(state)
+    terms = _data_terms(state)
+    return Derivatives(
+        alpha=np.asarray(weights @ _alpha_partials(state)),
+        beta=np.asarray(weights @ _beta_partials(state)),
+        gamma=np.asarray(weights @ _gamma_partials(state)),
+        theta=np.asarray(_theta_partials(state) @ terms),
+        omega=np.asarray(_omega_partials(state) @ terms),
+    )
