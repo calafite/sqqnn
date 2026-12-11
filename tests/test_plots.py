@@ -144,3 +144,12 @@ def test_importing_the_module_does_not_import_matplotlib() -> None:
     source = Path(plots.__file__).read_text(encoding="utf-8")
     top_level = [line for line in source.splitlines() if line.startswith("import ")]
     assert not any("matplotlib" in line or "seaborn" in line for line in top_level)
+
+
+def test_batched_prediction_equals_one_shot() -> None:
+    """predicting a mesh in slices gives the same labels as predicting at once."""
+    features, labels = blobs()
+    model = SqqnnClassifier().fit(features, labels)
+    points = np.random.default_rng(0).uniform(-4, 4, size=(257, 2))
+    batched = plots._predict_in_batches(model, points, batch=50)
+    np.testing.assert_array_equal(batched, model.predict(points))

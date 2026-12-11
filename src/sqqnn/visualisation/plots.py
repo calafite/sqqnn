@@ -40,6 +40,7 @@ PLOTS_HINT = (
 DEFAULT_FOLDER = Path(".data")
 MAX_POINTS = 1000
 PLOT_DIMENSIONS = 2
+BATCH_POINTS = 100_000
 LINE_COLOUR = "#2563EB"
 DPI = 300
 THEME = {
@@ -214,6 +215,20 @@ def _decision_grid(
     return grid_x, grid_y
 
 
+def _predict_in_batches(
+    model: Predictor, points: FloatArray, batch: int = BATCH_POINTS
+) -> LabelArray:
+    """predict a large mesh in slices, so the design matrix stays small.
+
+    returns: one label per point, in the order of the points.
+    """
+    parts = [
+        model.predict(points[start : start + batch])
+        for start in range(0, len(points), batch)
+    ]
+    return np.concatenate(parts)
+
+
 def plot_decision_boundary(
     model: Predictor,
     features: FloatArray,
@@ -245,7 +260,8 @@ def plot_decision_boundary(
     grid_x, grid_y = _decision_grid(features, resolution)
     points = np.c_[grid_x.ravel(), grid_y.ravel()]
     classes = np.unique(labels)
-    regions = np.searchsorted(classes, model.predict(points)).reshape(grid_x.shape)
+    regions = np.searchsorted(classes, _predict_in_batches(model, points))
+    regions = regions.reshape(grid_x.shape)
     with _theme(seaborn):
         figure, axes = pyplot.subplots()
         axes.contourf(grid_x, grid_y, regions, alpha=0.4, cmap="RdBu_r")
