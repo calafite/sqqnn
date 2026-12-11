@@ -1,21 +1,116 @@
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "sqqnn"
+version = "0.1.0"
+description = "Single-qubit quantum neural network (SQQNN) for regression and classification, as scikit-learn estimators."
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [{ name = "Walter Linhares" }]
+keywords = ["quantum machine learning", "single qubit", "scikit-learn", "classification"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering",
+    "Typing :: Typed",
+]
+dependencies = [
+    "numpy>=2.0",
+    "scipy>=1.13",
+    "scikit-learn>=1.5",
+]
+
+[project.optional-dependencies]
+plots = [
+    "matplotlib>=3.9",
+    "seaborn>=0.13",
+]
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.100",
+    "matplotlib>=3.9",
+    "mypy>=1.11",
+    "pre-commit>=3.8",
+    "pytest>=8.3",
+    "pytest-cov>=5.0",
+    "ruff>=0.6",
+    "seaborn>=0.13",
+]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "W",
+    "F",
+    "I",
+    "UP",
+    "B",
+    "SIM",
+    "N",
+    "RUF",
+    "PL",
+    "C4",
+    "NPY",
+    "PT",
+    "D1",
+]
+ignore = [
+    "D105",
+    "D107",
+    "N802",
+    "N803",
+    "N806",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D1", "PLR2004", "PLR0913"]
+"scripts/**" = ["D1"]
+
+[tool.ruff.lint.pylint]
+max-args = 8
+
+[tool.ruff.format]
+quote-style = "double"
+
 [tool.mypy]
 python_version = "3.12"
 strict = true
+files = ["src", "tests", "scripts"]
 warn_unused_ignores = true
 warn_redundant_casts = true
+warn_unreachable = true
 
 [[tool.mypy.overrides]]
-module = "sklearn.*"
+module = ["sklearn.*", "seaborn", "seaborn.*", "scipy.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = "seaborn"
-ignore_missing_imports = true
+module = ["sqqnn.*"]
+disallow_subclassing_any = false
 
-[[tool.mypy.overrides]]
-module = "matplotlib.*"
-ignore_missing_imports = true
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+filterwarnings = ["error"]
+xfail_strict = true
 
-[[tool.mypy.overrides]]
-module = "visualisation"
-ignore_missing_imports = true
+[tool.coverage.run]
+source = ["sqqnn"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
