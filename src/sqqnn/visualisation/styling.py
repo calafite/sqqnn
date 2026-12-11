@@ -1,3 +1,6 @@
+# author: Walter Linhares
+# created: 2026-08-06
+# modified: 2026-12-11
 class ColourCodes:
     reset: str = "\033[0m"
     bold: str = "\033[1m"
