@@ -323,12 +323,21 @@ def test_ensemble_beats_one_versus_rest_on_digits() -> None:
     assert nested.mean() > rest.mean() + 0.01
 
 
+def test_ties_go_to_the_lowest_class_index() -> None:
+    """when two classes are equally likely the first one wins."""
+    features, labels = blobs(n_classes=2)
+    model = NestedDichotomies(CountingLearner(), random_state=0).fit(features, labels)
+    assert_allclose(model.predict_proba(features), 0.5)
+    assert_array_equal(model.predict(features), np.zeros(len(features), dtype=int))
+
+
 def test_string_labels_round_trip() -> None:
     """predictions come back in the original label type."""
     features, labels = blobs(n_classes=3)
     names = np.array(["red", "green", "blue"])[labels]
     model = NestedDichotomies(random_state=0).fit(features, names)
     assert set(model.classes_) == {"red", "green", "blue"}
+    assert model.classes_.dtype == names.dtype
     assert_array_equal(model.predict(features), names)
 
 

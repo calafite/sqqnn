@@ -194,6 +194,7 @@ def test_string_labels_round_trip() -> None:
     names = np.array(["red", "green", "blue"])[labels]
     model = FlexibleDiscriminant().fit(features, names)
     assert set(model.classes_) == {"red", "green", "blue"}
+    assert model.classes_.dtype == names.dtype
     assert (model.predict(features) == names).mean() > 0.95
 
 

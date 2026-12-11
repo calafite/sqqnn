@@ -196,7 +196,7 @@ def test_works_with_other_multi_output_regressors(regressor: BaseEstimator) -> N
     assert (model.predict(features) == labels).mean() > 0.8
 
 
-def test_works_with_a_wrong_kind_of_object() -> None:
+def test_non_regressor_object_is_rejected() -> None:
     """an object that is not a regressor raises a type error."""
     features, labels = blobs()
     with pytest.raises(TypeError, match="scikit-learn regressor"):
@@ -224,6 +224,7 @@ def test_string_labels_round_trip() -> None:
     names = np.array(["red", "green", "blue"])[labels]
     model = SimplexCode().fit(features, names)
     assert set(model.classes_) == {"red", "green", "blue"}
+    assert model.classes_.dtype == names.dtype
     assert_array_equal(model.predict(features), names)
 
 
