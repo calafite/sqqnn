@@ -13,11 +13,11 @@ only opens when asked, so runs on a machine without a display work.
 """
 
 import importlib
-import os
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Protocol
 
 import numpy as np
@@ -43,18 +43,20 @@ PLOT_DIMENSIONS = 2
 BATCH_POINTS = 100_000
 LINE_COLOUR = "#2563EB"
 DPI = 300
-THEME = {
-    "axes.spines.top": False,
-    "axes.spines.right": False,
-    "axes.grid": True,
-    "grid.alpha": 0.25,
-    "grid.linestyle": "--",
-    "axes.titlesize": 16,
-    "axes.labelsize": 12,
-    "axes.titleweight": "bold",
-    "axes.titlepad": 18,
-    "figure.figsize": (9, 6),
-}
+THEME: Mapping[str, Any] = MappingProxyType(
+    {
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.grid": True,
+        "grid.alpha": 0.25,
+        "grid.linestyle": "--",
+        "axes.titlesize": 16,
+        "axes.labelsize": 12,
+        "axes.titleweight": "bold",
+        "axes.titlepad": 18,
+        "figure.figsize": (9, 6),
+    }
+)
 
 
 class Predictor(Protocol):
@@ -68,13 +70,12 @@ class Predictor(Protocol):
 def _load_libraries() -> tuple[Any, Any]:
     """import matplotlib and seaborn on first use.
 
-    the renderer variable keeps the gtk backends on the gl renderer, as the
-    original scripts of this project did, unless the user already chose one.
+    the process environment is never changed here, so importing the plot
+    libraries has no side effect beyond the import itself.
 
     returns: the pyplot module and the seaborn module.
     raises: ImportError with install instructions when a library is missing.
     """
-    os.environ.setdefault("GSK_RENDERER", "gl")
     try:
         pyplot = importlib.import_module("matplotlib.pyplot")
         seaborn = importlib.import_module("seaborn")
@@ -89,7 +90,7 @@ def _theme(seaborn: Any) -> AbstractContextManager[Any]:
     the look only applies inside the context, so global plot settings of the
     caller are not changed.
     """
-    manager: AbstractContextManager[Any] = seaborn.axes_style("white", rc=THEME)
+    manager: AbstractContextManager[Any] = seaborn.axes_style("white", rc=dict(THEME))
     return manager
 
 
@@ -215,7 +216,7 @@ def _decision_grid(
     return grid_x, grid_y
 
 
-def _predict_in_batches(
+def _predict_batches(
     model: Predictor, points: FloatArray, batch: int = BATCH_POINTS
 ) -> LabelArray:
     """predict a large mesh in slices, so the design matrix stays small.
@@ -260,7 +261,7 @@ def plot_decision_boundary(
     grid_x, grid_y = _decision_grid(features, resolution)
     points = np.c_[grid_x.ravel(), grid_y.ravel()]
     classes = np.unique(labels)
-    regions = np.searchsorted(classes, _predict_in_batches(model, points))
+    regions = np.searchsorted(classes, _predict_batches(model, points))
     regions = regions.reshape(grid_x.shape)
     with _theme(seaborn):
         figure, axes = pyplot.subplots()

@@ -3,6 +3,8 @@
 # modified: 2026-12-11
 """tests for the plots, run on the headless backend."""
 
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -139,11 +141,28 @@ def test_missing_libraries_give_install_hint(
 
 
 def test_importing_the_module_does_not_import_matplotlib() -> None:
-    """the optional libraries are loaded lazily."""
-    assert hasattr(plots, "plot_convergence")
-    source = Path(plots.__file__).read_text(encoding="utf-8")
-    top_level = [line for line in source.splitlines() if line.startswith("import ")]
-    assert not any("matplotlib" in line or "seaborn" in line for line in top_level)
+    """the optional libraries are loaded lazily, checked in a fresh process."""
+    code = (
+        "import sys, sqqnn.visualisation.plots; "
+        "assert 'matplotlib' not in sys.modules and 'seaborn' not in sys.modules"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_theme_cannot_be_modified() -> None:
+    """the shared theme is read only, so no caller can change it for others."""
+    with pytest.raises(TypeError):
+        plots.THEME["axes.grid"] = False  # type: ignore[index]
+
+
+def test_plotting_leaves_the_process_environment_alone(tmp_path: Path) -> None:
+    """a plot never writes to the environment of the process."""
+    before = dict(os.environ)
+    plot_convergence([1.0, 0.5], "Quiet Env", folder=tmp_path)
+    assert dict(os.environ) == before
 
 
 def test_batched_prediction_equals_one_shot() -> None:
@@ -151,5 +170,5 @@ def test_batched_prediction_equals_one_shot() -> None:
     features, labels = blobs()
     model = SqqnnClassifier().fit(features, labels)
     points = np.random.default_rng(0).uniform(-4, 4, size=(257, 2))
-    batched = plots._predict_in_batches(model, points, batch=50)
+    batched = plots._predict_batches(model, points, batch=50)
     np.testing.assert_array_equal(batched, model.predict(points))
