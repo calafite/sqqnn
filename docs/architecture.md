@@ -115,6 +115,12 @@ flowchart LR
 | `neuron/optimisers.py` | `Adam`, `GradientDescent`, `OptimiserKind` |
 | `multiclass/_validation.py` | helpers shared by every reduction |
 | `multiclass/ovr.py` | `one_vs_rest` |
+| `multilabel/relevance.py` | `BinaryRelevance`: one model per label with fixed or tuned thresholds; method notes in `docs/methods/multilabel.md` |
+| `multilabel/chains.py` | `ClassifierChains`: one classifier chain or an ensemble of chains with random orders |
+| `multilabel/homer.py` | `Homer`: hierarchy of multilabel classifiers over a balanced label tree |
+| `multilabel/_balanced.py` | balanced k-means that groups the labels of a tree node |
+| `multilabel/_constant.py` | constant predictor for labels that never change in the training data |
+| `multilabel/_validation.py` | indicator matrix, learner and count checks shared by the three reductions |
 | `evaluation/metrics.py` | binary metrics and scorers over scikit-learn |
 | `experiments/` | the six experiments, their reports and the command line |
 | `visualisation/` | plots (optional dependency) and terminal styling |
