@@ -11,7 +11,8 @@ installing and using the package. Method notes for each reduction family live in
 "Regression and Classification with Single-Qubit Quantum Neural Networks"
 (arXiv 2412.09486) as scikit-learn estimators.
 
-The central fact of the paper is that the circuit reduces to one rotation. With
+The central fact of the paper (arXiv 2412.09486, a copy is in
+[`docs/paper.pdf`](paper.pdf)) is that the circuit reduces to one rotation. With
 `z = w . phi(x)`, where `phi` is an additive basis expansion of the features and
 `w` the weights, the rotation angle is `beta = arccos(tanh(z))`. Measuring the
 qubit gives the expectation value `<Z> = tanh(z)` and the probability of the

@@ -2,7 +2,8 @@
 
 Single-qubit quantum neural network (SQQNN) as scikit-learn estimators, after
 "Regression and Classification with Single-Qubit Quantum Neural Networks"
-([arXiv 2412.09486](https://arxiv.org/abs/2412.09486)).
+([arXiv 2412.09486](https://arxiv.org/abs/2412.09486)). A copy of the paper is
+kept in the repository: [docs/paper.pdf](docs/paper.pdf).
 
 A single qubit circuit reduces to one rotation, so the classifier is a linear
 model on an additive basis expansion of the features, followed by a tanh
