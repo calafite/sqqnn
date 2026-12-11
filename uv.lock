@@ -1453,7 +1453,7 @@ dev = [
 requires-dist = [
     { name = "matplotlib", marker = "extra == 'plots'", specifier = ">=3.9" },
     { name = "numpy", specifier = ">=2.0" },
-    { name = "scikit-learn", specifier = ">=1.5" },
+    { name = "scikit-learn", specifier = ">=1.6" },
     { name = "scipy", specifier = ">=1.13" },
     { name = "seaborn", marker = "extra == 'plots'", specifier = ">=0.13" },
 ]
