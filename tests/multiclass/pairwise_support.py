@@ -11,6 +11,9 @@ from sklearn.datasets import load_digits, load_iris, make_blobs
 from sklearn.linear_model import LogisticRegression
 
 from sqqnn._typing import FloatArray, LabelArray
+from sqqnn.multiclass.pairwise import DecisionDag, OneVsOne, PairwiseCoupling
+
+REDUCTIONS = (OneVsOne, PairwiseCoupling, DecisionDag)
 
 
 def blobs(n_classes: int, seed: int = 0) -> tuple[FloatArray, LabelArray]:
