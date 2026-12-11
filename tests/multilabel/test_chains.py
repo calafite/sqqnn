@@ -8,6 +8,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from multilabel_data import (
+    FixedProbability,
     correlated,
     features_for,
     indicator_matrices,
@@ -146,6 +147,16 @@ def test_ensemble_averages_member_probabilities_and_thresholds_at_one_half() -> 
     assert_array_equal(model.predict(features), (averaged > 0.5).astype(np.int64))
     orders = {tuple(chain.order_) for chain in model.chains_}
     assert len(orders) > 1
+
+
+def test_an_average_exactly_one_half_leaves_the_label_absent() -> None:
+    """the ensemble cut is strict, so a mean of one half is not enough."""
+    features, targets = separable(30, 2, seed=0)
+    for chains in (1, 3):
+        model = ClassifierChains(FixedProbability(0.5), n_chains=chains, random_state=0)
+        assert not model.fit(features, targets).predict(features).any()
+        above = ClassifierChains(FixedProbability(0.6), n_chains=chains)
+        assert above.fit(features, targets).predict(features).all()
 
 
 def test_ensemble_is_reproducible_and_depends_on_the_seed() -> None:

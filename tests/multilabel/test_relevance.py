@@ -9,12 +9,13 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
 from multilabel_data import (
+    FixedProbability,
     correlated,
     features_for,
     indicator_matrices,
     separable,
 )
-from numpy.testing import assert_array_equal
+from numpy.testing import assert_allclose, assert_array_equal
 from sklearn.base import clone
 from sklearn.datasets import make_multilabel_classification
 from sklearn.exceptions import NotFittedError
@@ -75,6 +76,16 @@ def test_threshold_ties_go_to_the_candidate_nearest_one_half() -> None:
     assert best_threshold(truth, scores) == pytest.approx(0.4)
 
 
+def test_equally_good_cuts_pick_the_one_nearest_one_half_from_either_end() -> None:
+    """the winner of a tie is the nearest cut, not the first or the last one."""
+    first_scores = np.array([0.1, 0.9, 0.5, 0.5, 0.7])
+    first_truth = np.array([0, 1, 0, 1, 0])
+    assert best_threshold(first_truth, first_scores) == pytest.approx(0.3)
+    last_scores = np.array([0.9, 0.8, 0.0])
+    last_truth = np.array([0, 1, 1])
+    assert best_threshold(last_truth, last_scores) == pytest.approx(0.4)
+
+
 @settings(deadline=None, max_examples=120)
 @given(
     scores=arrays(
@@ -110,6 +121,50 @@ def test_labels_without_enough_data_are_not_tunable() -> None:
     valid[:enough, 3] = 1
     flags = tunable_labels(train, valid)
     assert_array_equal(flags, [True, False, False, True])
+
+
+def test_a_label_needs_exactly_five_validation_positives() -> None:
+    """four positives are too few to tune on, five are enough."""
+    train = np.array([[1], [0]] * 5)
+    four = np.zeros((10, 1), dtype=np.int64)
+    four[:4, 0] = 1
+    five = np.zeros((10, 1), dtype=np.int64)
+    five[:5, 0] = 1
+    assert_array_equal(tunable_labels(train, four), [False])
+    assert_array_equal(tunable_labels(train, five), [True])
+
+
+@pytest.mark.parametrize(("size", "seed"), [(0.25, 0), (0.4, 3), (0.6, 11)])
+def test_tuned_thresholds_equal_an_independent_computation(
+    size: float, seed: int
+) -> None:
+    """the split share and seed decide which rows tune each label threshold."""
+    features, targets = make_multilabel_classification(
+        n_samples=400, n_features=10, n_classes=4, random_state=0
+    )
+    rows = np.arange(len(features))
+    train_rows, valid_rows = train_test_split(rows, test_size=size, random_state=seed)
+    expected = []
+    for column in targets.T:
+        model = LogisticRegression(max_iter=500)
+        model.fit(features[train_rows], column[train_rows])
+        scores = model.predict_proba(features[valid_rows])[:, 1]
+        expected.append(best_threshold(column[valid_rows], scores))
+    thresholds = tune_thresholds(
+        LogisticRegression(max_iter=500), features, targets, size, seed
+    )
+    assert_allclose(thresholds, expected)
+    assert (thresholds != 0.5).any()
+
+
+@pytest.mark.parametrize("threshold", [0.3, 0.5, 0.9])
+def test_a_probability_equal_to_the_threshold_is_absent(threshold: float) -> None:
+    """the cut is strict, so a probability on the threshold leaves the label out."""
+    features, targets = separable(30, 2, seed=0)
+    model = BinaryRelevance(FixedProbability(threshold), threshold=threshold)
+    assert not model.fit(features, targets).predict(features).any()
+    above = BinaryRelevance(FixedProbability(threshold), threshold=threshold - 0.1)
+    assert above.fit(features, targets).predict(features).all()
 
 
 def test_rare_labels_keep_the_default_threshold() -> None:

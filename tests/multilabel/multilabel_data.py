@@ -3,9 +3,12 @@
 # modified: 2026-12-11
 """data builders and strategies shared by the multilabel tests."""
 
+from typing import Any, Self
+
 import numpy as np
 from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
+from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.datasets import make_multilabel_classification
 
 from sqqnn._typing import FloatArray
@@ -13,6 +16,32 @@ from sqqnn.multilabel._validation import IndicatorArray
 
 MAX_SAMPLES = 24
 MAX_LABELS = 6
+
+
+class FixedProbability(ClassifierMixin, BaseEstimator):  # type: ignore[misc]
+    """binary learner that gives every sample one fixed positive probability.
+
+    it lets a test place a probability exactly on a threshold, which no
+    fitted model does on purpose. the label it predicts is the positive one
+    only when the probability is above one half.
+    """
+
+    def __init__(self, probability: float = 0.5) -> None:
+        self.probability = probability
+
+    def fit(self, X: Any, y: Any) -> Self:
+        """remember the two classes and ignore the data."""
+        self.classes_ = np.array([0, 1])
+        return self
+
+    def predict(self, X: Any) -> IndicatorArray:
+        """predict the positive class for all samples or for none."""
+        return np.full(len(X), int(self.probability > 0.5), dtype=np.int64)
+
+    def predict_proba(self, X: Any) -> FloatArray:
+        """give the fixed probability to the positive class of every sample."""
+        positive = np.full(len(X), self.probability, dtype=np.float64)
+        return np.column_stack([1.0 - positive, positive])
 
 
 def separable(

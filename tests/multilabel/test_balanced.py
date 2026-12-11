@@ -9,8 +9,39 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
 from numpy.testing import assert_array_equal
+from scipy.optimize import linear_sum_assignment
+from scipy.spatial.distance import cdist
 
 from sqqnn.multilabel._balanced import balanced_kmeans, balanced_sizes
+
+
+def means_of(points: np.ndarray, assignment: np.ndarray, clusters: int) -> np.ndarray:
+    """the mean point of every cluster of an assignment."""
+    members = [points[assignment == cluster] for cluster in range(clusters)]
+    return np.vstack([group.mean(axis=0) for group in members])
+
+
+def assigned_cost(points: np.ndarray, assignment: np.ndarray, clusters: int) -> float:
+    """total squared distance of points to the means of their own clusters."""
+    centres = means_of(points, assignment, clusters)
+    return float(((points - centres[assignment]) ** 2).sum())
+
+
+def best_cost(points: np.ndarray, assignment: np.ndarray, clusters: int) -> float:
+    """lowest total squared distance to the same centres for the same sizes."""
+    centres = means_of(points, assignment, clusters)
+    slots = np.repeat(np.arange(clusters), np.bincount(assignment, minlength=clusters))
+    cost = cdist(points, centres, "sqeuclidean")[:, slots]
+    rows, columns = linear_sum_assignment(cost)
+    return float(cost[rows, columns].sum())
+
+
+def partition_of(assignment: np.ndarray) -> frozenset[frozenset[int]]:
+    """the groups of a clustering, without caring how clusters are numbered."""
+    groups: dict[int, set[int]] = {}
+    for point, cluster in enumerate(assignment):
+        groups.setdefault(int(cluster), set()).add(point)
+    return frozenset(frozenset(group) for group in groups.values())
 
 
 @given(count=st.integers(1, 200), clusters=st.integers(1, 200))
@@ -79,6 +110,27 @@ def test_result_is_deterministic_for_a_seed() -> None:
     first = balanced_kmeans(points, 4, seed=7)
     second = balanced_kmeans(points, 4, seed=7)
     assert_array_equal(first, second)
+
+
+@pytest.mark.parametrize("clusters", [2, 3])
+@pytest.mark.parametrize("data_seed", range(40))
+def test_result_is_a_fixed_point_of_the_alternating_steps(
+    clusters: int, data_seed: int
+) -> None:
+    """no reassignment to the final centres lowers the total squared distance."""
+    points = np.random.default_rng(data_seed).normal(size=(14, 3))
+    assignment = balanced_kmeans(points, clusters, seed=data_seed)
+    own = assigned_cost(points, assignment, clusters)
+    assert own <= best_cost(points, assignment, clusters) + 1e-9
+
+
+def test_the_seed_changes_the_starting_centres() -> None:
+    """different seeds reach different groupings on points without structure."""
+    points = np.random.default_rng(3).normal(size=(20, 4))
+    groupings = {
+        partition_of(balanced_kmeans(points, 4, seed=seed)) for seed in range(10)
+    }
+    assert len(groupings) > 1
 
 
 def test_one_cluster_and_one_cluster_per_point() -> None:

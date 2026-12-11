@@ -112,6 +112,13 @@ def test_tree_is_deterministic_for_a_seed_and_built_without_recursion() -> None:
     assert sorted(leaf_labels(first)) == list(range(300))
 
 
+def test_the_seed_changes_the_tree() -> None:
+    """different generators give different trees on labels without structure."""
+    targets = np.random.default_rng(1).integers(0, 2, size=(30, 40)).astype(np.int64)
+    trees = {build_tree(targets, 3, np.random.default_rng(seed)) for seed in range(6)}
+    assert len(trees) > 1
+
+
 def test_nodes_are_frozen() -> None:
     """tree nodes are immutable values."""
     node = HomerNode((0, 1))
