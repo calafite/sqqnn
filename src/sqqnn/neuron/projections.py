@@ -1,3 +1,6 @@
+# author: Walter Linhares
+# created: 2026-08-05
+# modified: 2026-12-11
 from typing import NamedTuple
 
 import numpy as np
