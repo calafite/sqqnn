@@ -8,8 +8,9 @@ report and saves the plots. plots need the optional plots extra.
 """
 
 import argparse
+import os
 import sys
-from collections.abc import Sequence
+from collections.abc import MutableMapping, Sequence
 from pathlib import Path
 
 from sqqnn.experiments import (
@@ -19,7 +20,10 @@ from sqqnn.experiments import (
 )
 from sqqnn.visualisation.plots import DEFAULT_FOLDER
 
-__all__ = ["build_parser", "main"]
+__all__ = ["build_parser", "main", "prefer_gl_renderer"]
+
+RENDERER_KEY = "GSK_RENDERER"
+RENDERER_CHOICE = "gl"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -54,6 +58,18 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def prefer_gl_renderer(environment: MutableMapping[str, str]) -> None:
+    """keep the gtk plot backends on the gl renderer, as the original scripts did.
+
+    the choice belongs to the command line, never to the library, because it
+    changes the process environment. a renderer that the user already chose is
+    left alone.
+
+    params: the environment mapping to update, normally the process one.
+    """
+    environment.setdefault(RENDERER_KEY, RENDERER_CHOICE)
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     """run the requested experiments and print their reports.
 
@@ -78,4 +94,5 @@ def main(arguments: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    prefer_gl_renderer(os.environ)
     raise SystemExit(main())

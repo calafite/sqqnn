@@ -14,7 +14,7 @@ from sqqnn.experiments import (
     ExperimentOptions,
     run_experiment,
 )
-from sqqnn.experiments.__main__ import build_parser, main
+from sqqnn.experiments.__main__ import build_parser, main, prefer_gl_renderer
 
 NO_PLOTS = ExperimentOptions(plots=False)
 
@@ -148,3 +148,17 @@ def test_parser_defaults() -> None:
     assert parsed.experiments == []
     assert parsed.no_plots is False
     assert parsed.output_dir == Path(".data")
+
+
+def test_renderer_default_is_set_in_the_given_environment() -> None:
+    """an empty environment gets the gl renderer, and nothing else changes."""
+    environment: dict[str, str] = {}
+    prefer_gl_renderer(environment)
+    assert environment == {"GSK_RENDERER": "gl"}
+
+
+def test_renderer_chosen_by_the_user_is_kept() -> None:
+    """a renderer that is already set is never overwritten."""
+    environment = {"GSK_RENDERER": "cairo"}
+    prefer_gl_renderer(environment)
+    assert environment == {"GSK_RENDERER": "cairo"}
