@@ -3,9 +3,9 @@ from typing import Protocol
 
 import numpy as np
 from sklearn.datasets import load_breast_cancer, load_digits, make_moons
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedKFold, train_test_split
 
-from tracking.records import Hyperparameters, RunRecord
+from tracking.records import Hyperparameters, Model, RunMetrics, RunRecord
 from tracking.tracker import ExperimentTracker
 from training.pipeline import ClassificationPipeline, RegressionPipeline
 from utils.search import GridSearch
@@ -98,7 +98,7 @@ class Helpers:
         return x_tr, y_tr, x_te, y_te
 
     @staticmethod
-    def get_wbcd_data() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    def get_wbcd_data() -> tuple[np.ndarray, np.ndarray]:
         x_raw, y_labels = load_breast_cancer(return_X_y=True)
 
         assert isinstance(x_raw, np.ndarray)
@@ -106,14 +106,7 @@ class Helpers:
 
         y_raw: np.ndarray = np.where(y_labels == 0, -1.0, 1.0)
 
-        x_tr, x_te, y_tr, y_te = train_test_split(
-            x_raw, y_raw, test_size=0.2, random_state=42
-        )
-
-        assert isinstance(x_tr, np.ndarray) and isinstance(x_te, np.ndarray)
-        assert isinstance(y_tr, np.ndarray) and isinstance(y_te, np.ndarray)
-
-        return x_tr, y_tr, x_te, y_te
+        return x_raw, y_raw
 
     @staticmethod
     def get_digits_data() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -173,6 +166,95 @@ class Tester:
 
         return best_run, tracker
 
+    def _run_cv_search(
+        self,
+        title: str,
+        pipeline: PipelineRunner,
+        configs: Sequence[Hyperparameters],
+        x_raw: np.ndarray,
+        y_raw: np.ndarray,
+        maximise: bool,
+        n_splits: int = 10,
+    ) -> ExperimentTracker:
+        OutputFormatter.title(title)
+        tracker = ExperimentTracker(maximise_metric=maximise)
+        cv = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
+
+        best_config: Hyperparameters | None = None
+        best_score: float = -np.inf if maximise else np.inf
+        best_score_std: float = 0.0
+        best_metrics_summary: dict[str, tuple[float, float]] = {}
+
+        for config in configs:
+            fold_scores: list[float] = []
+            fold_stats: list[dict[str, float]] = []
+            last_model: Model | None = None
+
+            for train_idx, val_idx in cv.split(x_raw, y_raw):
+                x_tr, x_va = x_raw[train_idx], x_raw[val_idx]
+                y_tr, y_va = y_raw[train_idx], y_raw[val_idx]
+
+                record: RunRecord = pipeline.execute(config, x_tr, y_tr, x_va, y_va)
+                fold_scores.append(record.metrics.primary_score)
+                fold_stats.append(dict(record.metrics.additional_stats))
+                last_model = record.model
+
+            mean_score: float = float(np.mean(fold_scores))
+            std_score: float = float(np.std(fold_scores))
+
+            avg_stats = {
+                k: float(np.mean([s[k] for s in fold_stats])) for k in fold_stats[0]
+            }
+            std_stats = {
+                k: float(np.std([s[k] for s in fold_stats])) for k in fold_stats[0]
+            }
+
+            avg_metrics = RunMetrics(
+                primary_score=mean_score, additional_stats=avg_stats
+            )
+            if last_model is not None:
+                tracker.log_run(
+                    RunRecord(config=config, metrics=avg_metrics, model=last_model)
+                )
+
+            OutputFormatter.metric(
+                f"Run [{config.basis.title()} (K={config.degree})]",
+                f"{mean_score:.4f} ± {std_score:.4f}",
+                indent=12,
+            )
+
+            is_best: bool = (
+                (mean_score > best_score) if maximise else (mean_score < best_score)
+            )
+            if is_best:
+                best_score = mean_score
+                best_score_std = std_score
+                best_config = config
+                best_metrics_summary = {
+                    k: (avg_stats[k], std_stats[k]) for k in avg_stats
+                }
+
+        if best_config is None:
+            raise RuntimeError("No configurations were successfully evaluated.")
+
+        OutputFormatter.config("Best Degree", best_config.degree)
+
+        if not maximise:
+            OutputFormatter.config("Best Learning Rate", best_config.learning_rate)
+            OutputFormatter.config("Best Epochs", best_config.epochs)
+
+        OutputFormatter.config("Best Basis", best_config.basis.title())
+        OutputFormatter.metric(
+            "Primary Score (10-Fold CV)", f"{best_score:.4f} ± {best_score_std:.4f}"
+        )
+
+        for key, (mean_val, std_val) in best_metrics_summary.items():
+            if key != "accuracy":
+                OutputFormatter.metric(key.title(), f"{mean_val:.4f} ± {std_val:.4f}")
+
+        print()
+        return tracker
+
     def run_xor(self) -> None:
         x_data, y_data = Helpers.get_xor_data()
         configs = GridSearch.generate(degree=[1], epochs=[79], learning_rate=[0.05])
@@ -194,8 +276,8 @@ class Tester:
         configs = GridSearch.generate(
             degree=[1],
             epochs=[2000],
-            learning_rate=[0.01, 0.001],
-            scale_x=[False, True],
+            learning_rate=[0.01],
+            scale_x=[False],
         )
 
         best_run, _ = self._run_search(
@@ -214,9 +296,8 @@ class Tester:
     def run_spirals(self) -> None:
         x_train, y_train, x_test, y_test = Helpers.get_spirals_data()
 
-        # Pit standard polynomials against Fourier frequencies to prove topological mapping advantage
         configs = GridSearch.generate(
-            degree=[4, 8, 12], basis=["standard", "fourier"], scale_x=[True]
+            degree=[4], basis=["standard", "fourier"], scale_x=[True]
         )
 
         best_run, _ = self._run_search(
@@ -259,25 +340,22 @@ class Tester:
         )
 
     def run_wbcd(self) -> None:
-        x_train, y_train, x_test, y_test = Helpers.get_wbcd_data()
-        configs = GridSearch.generate(degree=[1, 2, 3, 4], scale_x=[True, False])
+        x_raw, y_raw = Helpers.get_wbcd_data()
+        configs = GridSearch.generate(degree=[1, 2, 3, 4], scale_x=[False])
 
-        best_run, tracker = self._run_search(
-            title="WBCD | CLASSIFICATION",
+        tracker = self._run_cv_search(
+            title="WBCD | CLASSIFICATION (10-FOLD CV)",
             pipeline=ClassificationPipeline(),
             configs=configs,
-            x_train=x_train,
-            y_train=y_train,
-            x_val=x_test,
-            y_val=y_test,
+            x_raw=x_raw,
+            y_raw=y_raw,
             maximise=True,
+            n_splits=10,
         )
+
         Visualiser.plot_hyperparameter_comparison(
             tracker.all_runs(), "degree", "WBCD: Impact of Basis Degree"
         )
-
-        for key, value in best_run.metrics.additional_stats.items():
-            OutputFormatter.metric(key.title(), value)
 
     def run_digits(self) -> None:
         x_train, y_train, x_test, y_test = Helpers.get_digits_data()
