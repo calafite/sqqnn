@@ -5,8 +5,9 @@
 
 the checks mirror the owner rules: file header, lowercase comments and
 docstrings, no em-dashes, a docstring on every module, class and function,
-no lambdas, no single letter names, and an explicit public api in the
-package. the script reads files only and never rewrites them.
+no lambdas, no single letter or cryptic names, an explicit public api in the
+package, and no mutable global state in package code. the script reads files
+only and never rewrites them.
 
 usage: python scripts/check_conventions.py [paths...]
 without paths it checks every python file under src, tests and scripts.
@@ -38,8 +39,22 @@ DEFAULT_ROOTS = ("src", "tests", "scripts")
 ALLOWED_NAMES = frozenset({"_", "X", "y"})
 DIRECTIVE_PREFIXES = ("noqa", "type:", "pragma", "ruff:", "mypy:", "fmt:")
 PROPER_NOUNS = frozenset({"Bloch", "Python", "Hermes"})
+CRYPTIC_NAMES = frozenset(
+    {"arr", "buf", "cb", "cfg", "cnt", "ctx", "err", "fn", "func", "idx"}
+    | {"msg", "num", "obj", "ptr", "ret", "tmp", "val", "vals"}
+)
+MUTABLE_NODES = (
+    ast.List,
+    ast.Dict,
+    ast.Set,
+    ast.ListComp,
+    ast.DictComp,
+    ast.SetComp,
+)
+MUTABLE_FACTORIES = frozenset({"list", "dict", "set", "defaultdict", "Counter"})
 WORD_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 SENTENCE_START = re.compile(r"(?:\A\s*|[.!?]\s+)([A-Za-z][A-Za-z0-9_]*)")
+LINE_START = re.compile(r"^\s*(?:[-*]\s+)?([A-Za-z][A-Za-z0-9_]*)", re.MULTILINE)
 
 
 def _check_header(source: str) -> list[Violation]:
@@ -92,8 +107,13 @@ def _check_comments(source: str) -> list[Violation]:
 
 
 def _check_docstring_case(text: str, line: int) -> list[Violation]:
-    """flag a docstring with a sentence that starts with a capitalised word."""
-    for found in SENTENCE_START.finditer(text):
+    """flag a docstring that starts a sentence or a line with a capital.
+
+    list items and wrapped lines count as starts, so a capital cannot hide at
+    the beginning of a line. acronyms and known proper nouns are accepted.
+    """
+    starts = [*SENTENCE_START.finditer(text), *LINE_START.finditer(text)]
+    for found in starts:
         if _is_capitalised(found.group(1)):
             return [(line, "docstring sentence starts with a capital")]
     return []
@@ -132,22 +152,90 @@ def _check_docstrings(tree: ast.Module) -> list[Violation]:
     return violations
 
 
-def _is_short(name: str) -> bool:
-    """tell whether a name is a forbidden single letter."""
-    return len(name) == 1 and name not in ALLOWED_NAMES
+def _name_problem(name: str) -> str | None:
+    """describe what is wrong with a name, or none when it is acceptable.
+
+    a forbidden name is a single letter outside the allowed list, or one of
+    the cryptic abbreviations that the owner asks to spell out.
+    """
+    if len(name) == 1 and name not in ALLOWED_NAMES:
+        return f"single letter name {name}"
+    if name in CRYPTIC_NAMES:
+        return f"cryptic name {name}"
+    return None
+
+
+def _bound_names(node: ast.AST) -> list[str]:
+    """list the names that a node introduces: arguments, targets, functions."""
+    if isinstance(node, ast.arg):
+        return [node.arg]
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+        return [node.name]
+    if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+        return [node.id]
+    if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store):
+        return [node.attr]
+    return []
 
 
 def _check_names(tree: ast.Module) -> list[Violation]:
-    """flag lambdas and single letter names."""
+    """flag lambdas, single letter names and cryptic abbreviations."""
     violations: list[Violation] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Lambda):
             violations.append((node.lineno, "lambda is not allowed"))
-        if isinstance(node, ast.arg) and _is_short(node.arg):
-            violations.append((node.lineno, f"single letter name {node.arg}"))
-        is_store = isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
-        if isinstance(node, ast.Name) and is_store and _is_short(node.id):
-            violations.append((node.lineno, f"single letter name {node.id}"))
+        for name in _bound_names(node):
+            problem = _name_problem(name)
+            if problem is not None:
+                violations.append((getattr(node, "lineno", 1), problem))
+    return violations
+
+
+def _is_mutable_value(value: ast.expr | None) -> bool:
+    """tell whether an expression builds a list, dict or set."""
+    if isinstance(value, MUTABLE_NODES):
+        return True
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
+        return value.func.id in MUTABLE_FACTORIES
+    return False
+
+
+def _target_names(node: ast.stmt) -> list[str]:
+    """list the plain names assigned by a module level statement."""
+    if isinstance(node, ast.Assign):
+        return [item.id for item in node.targets if isinstance(item, ast.Name)]
+    if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+        return [node.target.id]
+    return []
+
+
+def _uses_environment(node: ast.AST) -> bool:
+    """tell whether a node reads or writes the process environment."""
+    return isinstance(node, ast.Attribute) and node.attr == "environ"
+
+
+def _check_global_state(tree: ast.Module, path: Path) -> list[Violation]:
+    """flag mutable global state in package code.
+
+    package modules may not bind a list, dict or set at module level, apart
+    from the public api list, nor use global or nonlocal statements, nor touch
+    the process environment. the command line entry point may use the
+    environment. test files are exempt, because their tables are read only by
+    convention.
+    """
+    if "src" not in path.parts:
+        return []
+    violations: list[Violation] = []
+    for node in tree.body:
+        names = _target_names(node)
+        value = node.value if isinstance(node, ast.Assign | ast.AnnAssign) else None
+        if names and "__all__" not in names and _is_mutable_value(value):
+            violations.append((node.lineno, "mutable module level value"))
+    for inner in ast.walk(tree):
+        if isinstance(inner, ast.Global | ast.Nonlocal):
+            violations.append((inner.lineno, "global or nonlocal statement"))
+        if _uses_environment(inner) and path.name != "__main__.py":
+            violations.append((getattr(inner, "lineno", 1), "environment is used"))
     return violations
 
 
@@ -189,6 +277,7 @@ def check_file(path: Path) -> list[Violation]:
     violations.extend(_check_docstrings(tree))
     violations.extend(_check_names(tree))
     violations.extend(_check_public_api(tree, path))
+    violations.extend(_check_global_state(tree, path))
     return sorted(violations)
 
 
