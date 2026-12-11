@@ -39,3 +39,8 @@ def test_import_does_not_load_plotting_libraries() -> None:
         [sys.executable, "-c", code], capture_output=True, text=True, check=False
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_package_exposes_version() -> None:
+    """the package reports the version of the installed metadata."""
+    assert sqqnn.__version__ == "0.1.0"

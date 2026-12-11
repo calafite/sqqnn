@@ -18,7 +18,9 @@ from sqqnn._typing import FloatArray, LabelArray
 from sqqnn.multiclass import OneVsRest, one_vs_rest
 from sqqnn.neuron import SqqnnClassifier
 
-ILL_CONDITIONED = {("digits", 2, 0, 1), ("digits", 3, 0, 1)}
+ILL_CONDITIONED = frozenset({("digits", 2, 0, 1), ("digits", 3, 0, 1)})
+TIE_MARGIN = 1e-6
+TIE_MARGIN_LOOSE = 0.1
 
 
 def legacy_data(name: str) -> tuple[FloatArray, LabelArray]:
@@ -56,7 +58,9 @@ def test_matches_legacy_multiclass_pipeline(
     tolerance = 0.1 if loose else 1e-6
     assert_allclose(actual, expected, rtol=tolerance, atol=tolerance)
     sorted_values = np.sort(expected, axis=1)
-    unique_max = sorted_values[:, -1] - sorted_values[:, -2] > 1e-6 * (1 + loose * 1e5)
+    margin = sorted_values[:, -1] - sorted_values[:, -2]
+    required = TIE_MARGIN_LOOSE if loose else TIE_MARGIN
+    unique_max = margin > required
     assert_array_equal(
         model.predict(features)[unique_max], np.argmax(expected, axis=1)[unique_max]
     )

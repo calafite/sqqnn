@@ -82,13 +82,12 @@ def test_adam_matches_manual_two_steps() -> None:
 
 
 def test_adam_instances_do_not_share_state() -> None:
-    """a new adam instance starts from zero averages."""
-    first = Adam()
-    first.update(np.zeros(1), np.ones(1))
-    fresh = Adam()
-    assert_array_equal(
-        fresh.update(np.zeros(1), np.ones(1)), Adam().update(np.zeros(1), np.ones(1))
-    )
+    """a new adam instance starts from zero averages, whatever others did."""
+    used = Adam()
+    first_step = used.update(np.zeros(1), np.ones(1))
+    used.update(np.zeros(1), 5.0 * np.ones(1))
+    fresh = Adam().update(np.zeros(1), np.ones(1))
+    assert_array_equal(fresh, first_step)
 
 
 @settings(deadline=None, max_examples=60)

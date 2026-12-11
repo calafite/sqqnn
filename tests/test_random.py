@@ -6,7 +6,6 @@
 import numpy as np
 import pytest
 
-from sqqnn import __version__
 from sqqnn._random import make_rng
 
 
@@ -61,8 +60,3 @@ def test_other_types_are_rejected(value: object) -> None:
     """floats, strings and booleans raise a type error."""
     with pytest.raises(TypeError, match="random_state"):
         make_rng(value)  # type: ignore[arg-type]
-
-
-def test_package_exposes_version() -> None:
-    """the package reports the version of the installed metadata."""
-    assert __version__ == "0.1.0"
