@@ -8,4 +8,6 @@ binary problems that the closed form sqqnn classifier, or any scikit-learn
 binary classifier with predict_proba, can solve.
 """
 
-__all__ = ()
+from sqqnn.multilabel.relevance import BinaryRelevance
+
+__all__ = ["BinaryRelevance"]
