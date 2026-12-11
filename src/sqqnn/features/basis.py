@@ -179,6 +179,8 @@ class BasisExpansion(TransformerMixin, BaseEstimator):
     def fit(self, X: FloatArray, y: object = None) -> Self:
         """validate the parameters and the data, and record the input width.
 
+        params: feature matrix, and an ignored target kept for the pipeline api.
+        returns: the fitted transformer.
         raises: TypeError or ValueError on invalid parameters or data.
         """
         _check_degree(self.degree)
@@ -192,6 +194,8 @@ class BasisExpansion(TransformerMixin, BaseEstimator):
     def transform(self, X: FloatArray) -> FloatArray:
         """expand the features.
 
+        params: feature matrix with the same number of columns as in fit.
+        returns: the design matrix, bias column first.
         raises: NotFittedError before fit, ValueError when the number of
         columns differs from fit or the data is not finite.
         """
