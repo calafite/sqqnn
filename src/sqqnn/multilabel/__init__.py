@@ -9,6 +9,7 @@ binary classifier with predict_proba, can solve.
 """
 
 from sqqnn.multilabel.chains import ClassifierChains
+from sqqnn.multilabel.homer import Homer
 from sqqnn.multilabel.relevance import BinaryRelevance
 
-__all__ = ["BinaryRelevance", "ClassifierChains"]
+__all__ = ["BinaryRelevance", "ClassifierChains", "Homer"]
