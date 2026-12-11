@@ -22,6 +22,7 @@ from sqqnn.multiclass._decoding import (
     vote_scores,
 )
 from sqqnn.multiclass._pairwise import PairLayout, make_layout
+from sqqnn.multiclass._validation import PROBABILITY_FLOOR
 
 N_CLASSES = st.integers(min_value=2, max_value=8)
 
@@ -175,6 +176,21 @@ def test_coupling_is_the_same_across_block_boundaries(
     assert_allclose(coupled_probabilities(table, layout), whole)
 
 
+def test_coupling_clips_certain_pairs_away_from_zero_and_one() -> None:
+    """a pair output of exactly one is treated as one minus the probability floor."""
+    layout = make_layout(2)
+    result = coupled_probabilities(np.array([[1.0], [0.0]]), layout)
+    floor = PROBABILITY_FLOOR
+    assert_allclose(result, [[1.0 - floor, floor], [floor, 1.0 - floor]], atol=1e-12)
+
+
+def test_coupling_with_certain_pairs_keeps_every_class_possible() -> None:
+    """no class gets exactly zero probability, so no log or ratio can break."""
+    layout = make_layout(4)
+    result = coupled_probabilities(np.ones((1, layout.n_pairs)), layout)
+    assert (result > 0.0).all()
+
+
 def test_coupling_of_no_samples_is_empty() -> None:
     """an empty batch gives an empty result with the right width."""
     layout = make_layout(3)
@@ -236,3 +252,32 @@ def test_dag_sends_an_undecided_pair_to_the_lower_class() -> None:
         return np.full(len(rows), 0.5)
 
     assert_array_equal(dag_winners(layout, 3, undecided), [0, 0, 0])
+
+
+@pytest.mark.parametrize(
+    ("n_classes", "table", "asked", "winner"),
+    [
+        (3, [0.9, 0.1, 0.9], [1, 2], 1),
+        (4, [0.9, 0.9, 0.9, 0.9, 0.9, 0.9], [2, 1, 0], 0),
+        (4, [0.1, 0.9, 0.9, 0.9, 0.9, 0.9], [2, 1, 0], 1),
+        (4, [0.9, 0.1, 0.9, 0.1, 0.9, 0.9], [2, 1, 3], 2),
+    ],
+)
+def test_dag_asks_first_against_last_and_drops_the_loser(
+    n_classes: int, table: list[float], asked: list[int], winner: int
+) -> None:
+    """cyclic outcomes expose which pairs are asked, in which order, and who stays.
+
+    the table gives the probability of the first class of each pair, in pair
+    order, and the cycle in the first case makes the answer depend on the walk.
+    """
+    layout = make_layout(n_classes)
+    sequence: list[int] = []
+
+    def evaluate(position: int, rows: NDArray[np.intp]) -> FloatArray:
+        """record the asked pair and answer from the table."""
+        sequence.append(position)
+        return np.full(len(rows), table[position])
+
+    assert_array_equal(dag_winners(layout, 2, evaluate), [winner, winner])
+    assert sequence == asked

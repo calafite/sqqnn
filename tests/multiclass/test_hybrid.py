@@ -11,6 +11,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from numpy.testing import assert_array_equal
 from pairwise_support import (
+    CentroidLearner,
     ConstantLearner,
     CountingLogistic,
     blobs,
@@ -110,6 +111,28 @@ def test_only_candidate_pairs_are_evaluated() -> None:
     model.predict(features)
     scored = sum(each.rows_scored_ for each in model.estimators_)
     assert scored == len(features) * top_k * (top_k - 1) // 2
+
+
+def test_candidates_are_ranked_by_the_raw_score_not_the_probability() -> None:
+    """the probability of this learner ties everywhere, so only the score ranks."""
+    features, labels = blobs(5)
+    model = HybridOvaOvo(CentroidLearner(), top_k=2).fit(features, labels)
+    means = np.array([features[labels == each].mean(axis=0) for each in range(5)])
+    distances = np.linalg.norm(features[:, None, :] - means[None, :, :], axis=2)
+    nearest = np.argsort(distances, axis=1)[:, :2]
+    marked = model.candidates(features)
+    for row in range(len(features)):
+        assert_array_equal(np.flatnonzero(marked[row]), np.sort(nearest[row]))
+
+
+def test_a_class_outside_the_candidates_never_wins_a_tie() -> None:
+    """with undecided pairs the lowest candidate wins, not the lowest class."""
+    features, labels = blobs(5)
+    model = HybridOvaOvo(CentroidLearner(), top_k=2).fit(features, labels)
+    lowest = model.candidates(features).argmax(axis=1)
+    assert (lowest > 0).any()
+    predicted = np.searchsorted(model.classes_, model.predict(features))
+    assert_array_equal(predicted, lowest)
 
 
 def test_hybrid_fixes_masking_on_iris() -> None:

@@ -79,3 +79,26 @@ class ConstantLearner(ClassifierMixin, BaseEstimator):  # type: ignore[misc]
     def decision_function(self, X: Any) -> FloatArray:
         """give a zero score."""
         return np.zeros(len(X))
+
+
+class CentroidLearner(ClassifierMixin, BaseEstimator):  # type: ignore[misc]
+    """binary learner that scores by closeness to its positive class.
+
+    the decision function ranks samples, while the probabilities are always one
+    half, so the learner tells classes apart only through the raw score and
+    leaves every pair undecided.
+    """
+
+    def fit(self, X: Any, y: Any) -> Self:
+        """remember the classes and the mean of the positive class."""
+        self.classes_ = np.unique(y)
+        self.centroid_ = X[y == self.classes_[-1]].mean(axis=0)
+        return self
+
+    def decision_function(self, X: Any) -> FloatArray:
+        """give the negative distance to the positive class mean."""
+        return np.asarray(-np.linalg.norm(X - self.centroid_, axis=1))
+
+    def predict_proba(self, X: Any) -> FloatArray:
+        """give every class one half."""
+        return np.full((len(X), 2), 0.5)
