@@ -262,6 +262,7 @@ output.
 | One flat parameter vector for the optimisers | dictionary of named parameters (legacy) | simpler, element wise, no key bookkeeping |
 | Frozen dataclasses and string enums for closed choices | plain strings and dictionaries | typos fail loudly, and instances cannot be changed by accident |
 | `GridSearchCV` with `refit=False` in the experiments | custom grid and tracker classes | less code and the same splits. The best candidate is refitted on the training part only, so test data never leaks into plots |
+| Renderer choice set by the command line, not by the plot code | setting it when plots are imported, as the legacy code did | changing the process environment is a hidden global side effect for library users. The command line passes the environment to a helper, so the helper is testable |
 | Plot libraries as an optional extra, imported lazily | hard dependency | the estimators work on machines without matplotlib, and the error for a missing library says how to install it |
 | String default parameters, for example `basis="standard"` | enum defaults | scikit-learn checks require primitive defaults |
 
@@ -285,6 +286,9 @@ CI), on top of ruff and mypy:
 - Small pure functions, frozen dataclasses and enums for closed choices, no
   lambdas, no mutable globals, assertions for invariants, and `ValueError` or
   `TypeError` at boundaries. Errors are never swallowed.
+- The checker also rejects cryptic abbreviations, a mutable module level value
+  in package code, `global` statements and any use of the process environment
+  outside the command line entry point.
 - When a library does the job, use the library. Custom code needs a note in its
   docstring saying why no library fits.
 
@@ -300,6 +304,8 @@ CI), on top of ruff and mypy:
 | ruff | formatter and linter |
 | mypy | strict static typing |
 | pre-commit | runs the checks before each commit |
+| uv, `uv_build` | environment management, the locked install and the build backend |
+| GitHub Actions (`checkout`, `setup-uv`) | run the checks on every pull request |
 
 All versions are pinned in `uv.lock`, resolved to the latest stable releases.
 
