@@ -33,6 +33,7 @@ present, which for sqqnn is the probability of measuring the first basis
 state.
 """
 
+from numbers import Real
 from typing import Any, Self
 
 import numpy as np
@@ -72,11 +73,11 @@ def check_threshold(threshold: object) -> None:
                 f"threshold must be a number or '{TUNED}', got {threshold!r}"
             )
         return
-    if isinstance(threshold, bool) or not isinstance(threshold, int | float):
+    if isinstance(threshold, bool) or not isinstance(threshold, Real):
         raise TypeError(
             f"threshold must be a number or '{TUNED}', got {type(threshold).__name__}"
         )
-    if not 0.0 <= threshold <= 1.0:
+    if not 0.0 <= float(threshold) <= 1.0:
         raise ValueError(f"threshold must lie in [0, 1], got {threshold}")
 
 
@@ -87,11 +88,12 @@ def check_validation_size(size: object) -> float:
     raises: TypeError for a non number, ValueError outside the open interval
     from zero to one.
     """
-    if isinstance(size, bool) or not isinstance(size, int | float):
+    if isinstance(size, bool) or not isinstance(size, Real):
         raise TypeError(f"validation_size must be a number, got {type(size).__name__}")
-    if not 0.0 < size < 1.0:
+    value = float(size)
+    if not 0.0 < value < 1.0:
         raise ValueError(f"validation_size must lie in (0, 1), got {size}")
-    return float(size)
+    return value
 
 
 def fit_relevance(

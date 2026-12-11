@@ -347,6 +347,21 @@ def test_invalid_thresholds_are_rejected(
 
 
 @pytest.mark.parametrize(
+    "threshold", [np.float32(0.4), np.float64(0.4), np.int64(1), np.int64(0)]
+)
+def test_numpy_scalars_are_accepted_as_numbers(threshold: object) -> None:
+    """grid searches pass numpy scalars, which count as numbers like plain ones."""
+    features, targets = separable(20, 2, seed=7)
+    model = BinaryRelevance(
+        LogisticRegression(),
+        threshold=threshold,  # type: ignore[arg-type]
+        validation_size=np.float32(0.3),  # type: ignore[arg-type]
+    )
+    thresholds = model.fit(features, targets).thresholds_
+    assert_allclose(thresholds, float(threshold))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
     ("size", "error"),
     [(0.0, ValueError), (1.0, ValueError), (-0.5, ValueError), ("x", TypeError)],
 )
